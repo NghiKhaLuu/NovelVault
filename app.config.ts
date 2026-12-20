@@ -1,6 +1,8 @@
 import { ExpoConfig, ConfigContext } from 'expo/config';
 
-const easProjectId = process.env.EXPO_PUBLIC_EAS_PROJECT_ID;
+const easProjectId =
+  process.env.EXPO_PUBLIC_EAS_PROJECT_ID ??
+  '79b9d35e-42e1-4c92-8aa8-0072060229b2';
 
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
@@ -13,7 +15,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   userInterfaceStyle: 'automatic',
   ios: {
     supportsTablet: true,
-    bundleIdentifier: 'com.yourname.novelvault',
+    bundleIdentifier: 'com.khanghi.novelvault',
     infoPlist: {
       NSFaceIDUsageDescription: 'Sử dụng Face ID để mở khóa ứng dụng an toàn.',
       NSPhotoLibraryUsageDescription: 'Cho phép chọn ảnh bìa từ thư viện.',
@@ -26,7 +28,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       monochromeImage: './assets/images/android-icon-monochrome.png',
       backgroundColor: '#0f172a',
     },
-    package: 'com.yourname.novelvault',
+    package: 'com.khanghi.novelvault',
     permissions: [
       'USE_BIOMETRIC',
       'USE_FINGERPRINT',
