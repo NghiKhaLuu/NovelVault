@@ -1,7 +1,7 @@
 import * as SQLite from 'expo-sqlite';
 import { runMigrations } from './migrations';
 import { DEFAULT_RELATIONSHIP_TYPES } from './schema';
-import { v4 as uuidv4 } from 'uuid';
+import * as Crypto from 'expo-crypto';
 
 let currentVault: SQLite.SQLiteDatabase | null = null;
 let currentUserId: string | null = null;
@@ -71,7 +71,7 @@ export async function seedDefaultRelationshipTypes(
   storyId: string
 ): Promise<void> {
   for (const rt of DEFAULT_RELATIONSHIP_TYPES) {
-    const id = uuidv4();
+    const id = Crypto.randomUUID();
     await db.runAsync(
       `INSERT INTO relationship_types (id, story_id, label, inverse_label, is_default)
        VALUES (?, ?, ?, ?, 1)`,
