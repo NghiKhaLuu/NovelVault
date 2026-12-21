@@ -7,19 +7,19 @@ import {
   StyleSheet,
   ScrollView,
   ActivityIndicator,
-  Modal,
   Image,
-  Alert,
 } from 'react-native';
 import { router } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../auth/AuthContext';
 import { createStory } from './storyService';
 import CoverEditor from './CoverEditor';
 import { GENRES, STORY_STATUSES } from '../../shared/types/story';
 import { CoverConfig, StoryStatus } from '../../shared/types';
-import { parseCoverConfig } from './storyService';
+import { KeyboardSafeForm } from '../../core/ui/KeyboardSafeForm';
 
 export default function CreateStoryScreen() {
+  const insets = useSafeAreaInsets();
   const { session, refreshStoryCount } = useAuth();
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -50,10 +50,9 @@ export default function CreateStoryScreen() {
       });
 
       await refreshStoryCount();
-      // Điều hướng thẳng vào Không gian làm việc
       router.replace(`/(main)/workspace/${story.id}` as never);
     } catch (e: any) {
-      setError(e.message || 'Không thể tạo truyện');
+      setError(e?.message || 'Không thể tạo truyện');
     } finally {
       setLoading(false);
     }
@@ -77,10 +76,11 @@ export default function CreateStoryScreen() {
   }
 
   return (
-    <ScrollView
+    <KeyboardSafeForm
       style={styles.container}
-      contentContainerStyle={styles.content}
-      keyboardShouldPersistTaps="handled"
+      contentContainerStyle={[styles.content, { paddingTop: insets.top + 20 }]}
+      extraBottomSpace={36}
+      autoScrollOnShow={false}
     >
       <Text style={styles.header}>Tạo quyển sách mới</Text>
 
@@ -167,13 +167,13 @@ export default function CreateStoryScreen() {
       <TouchableOpacity style={styles.cancelBtn} onPress={() => router.back()}>
         <Text style={styles.cancelText}>Hủy</Text>
       </TouchableOpacity>
-    </ScrollView>
+    </KeyboardSafeForm>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#0f172a' },
-  content: { padding: 20, paddingTop: 56, paddingBottom: 40 },
+  content: { padding: 20, paddingBottom: 40 },
   header: {
     fontSize: 26,
     fontWeight: '800',

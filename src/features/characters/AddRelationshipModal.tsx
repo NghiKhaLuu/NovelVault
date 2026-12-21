@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   View,
   Text,
@@ -9,14 +9,20 @@ import {
   FlatList,
   Switch,
   Alert,
+  Keyboard,
+  Platform,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Character, RelationshipType } from '../../shared/types/character';
+import { KeyboardSafeForm } from '../../core/ui/KeyboardSafeForm';
 
 interface Props {
   visible: boolean;
   fromCharacter: Character;
   allCharacters: Character[];
   relationshipTypes: RelationshipType[];
+  /** Truyền vào nếu đối tượng đang chọn đã có quan hệ 1 chiều trỏ ngược về fromCharacter */
+  reverseOneWayTargetIds?: string[];
   onAdd: (params: {
     toCharacterId: string;
     relationshipTypeId: string;
@@ -31,17 +37,47 @@ export default function AddRelationshipModal({
   fromCharacter,
   allCharacters,
   relationshipTypes,
+  reverseOneWayTargetIds = [],
   onAdd,
   onClose,
 }: Props) {
+  const insets = useSafeAreaInsets();
   const [search, setSearch] = useState('');
   const [selectedToId, setSelectedToId] = useState<string | null>(null);
   const [selectedTypeId, setSelectedTypeId] = useState<string | null>(null);
   const [isBidirectional, setIsBidirectional] = useState(true);
   const [note, setNote] = useState('');
   const [loading, setLoading] = useState(false);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
 
-  // Lọc bỏ chính nhân vật đang chọn + tìm kiếm
+  const isReverseOneWayLocked = useMemo(
+    () => (selectedToId ? reverseOneWayTargetIds.includes(selectedToId) : false),
+    [selectedToId, reverseOneWayTargetIds]
+  );
+
+  useEffect(() => {
+    if (isReverseOneWayLocked) {
+      setIsBidirectional(false);
+    }
+  }, [isReverseOneWayLocked]);
+
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+
+    const showSub = Keyboard.addListener(showEvent, (e) => {
+      setKeyboardHeight(e.endCoordinates?.height ?? 0);
+    });
+    const hideSub = Keyboard.addListener(hideEvent, () => {
+      setKeyboardHeight(0);
+    });
+
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+
   const filteredCharacters = useMemo(() => {
     const q = search.trim().toLowerCase();
     return allCharacters
@@ -60,6 +96,15 @@ export default function AddRelationshipModal({
       });
   }, [allCharacters, fromCharacter.id, search]);
 
+  const resetAndClose = () => {
+    setSelectedToId(null);
+    setSelectedTypeId(null);
+    setIsBidirectional(true);
+    setNote('');
+    setSearch('');
+    onClose();
+  };
+
   const handleSave = async () => {
     if (!selectedToId) {
       Alert.alert('Lỗi', 'Vui lòng chọn đối tượng quan hệ');
@@ -75,26 +120,31 @@ export default function AddRelationshipModal({
       await onAdd({
         toCharacterId: selectedToId,
         relationshipTypeId: selectedTypeId,
-        isBidirectional,
+        isBidirectional: isReverseOneWayLocked ? false : isBidirectional,
         note: note.trim() || undefined,
       });
-      // reset
-      setSelectedToId(null);
-      setSelectedTypeId(null);
-      setNote('');
-      setSearch('');
-      onClose();
+      resetAndClose();
     } catch (e: any) {
-      Alert.alert('Lỗi', e.message || 'Không thể thêm quan hệ');
+      Alert.alert('Lỗi', e?.message || 'Không thể thêm quan hệ');
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <Modal visible={visible} animationType="slide" transparent>
-      <View style={styles.overlay}>
-        <View style={styles.modal}>
+    <Modal visible={visible} animationType="slide" transparent onRequestClose={resetAndClose}>
+      <View
+        style={[
+          styles.overlay,
+          { paddingBottom: keyboardHeight > 0 ? keyboardHeight : 0 },
+        ]}
+      >
+        <View
+          style={[
+            styles.modal,
+            { paddingBottom: Math.max(insets.bottom, 16) + 8 },
+          ]}
+        >
           <Text style={styles.title}>
             Thêm quan hệ cho “{fromCharacter.name}”
           </Text>
@@ -106,97 +156,105 @@ export default function AddRelationshipModal({
             placeholderTextColor="#64748b"
             value={search}
             onChangeText={setSearch}
-            autoFocus
           />
 
           <FlatList
             data={filteredCharacters}
             keyExtractor={(item) => item.id}
             style={styles.list}
+            nestedScrollEnabled
             keyboardShouldPersistTaps="handled"
             ListEmptyComponent={
               <Text style={styles.empty}>Không tìm thấy nhân vật phù hợp</Text>
             }
-            renderItem={({ item }) => (
-              <TouchableOpacity
-                style={[
-                  styles.charItem,
-                  selectedToId === item.id && styles.charItemActive,
-                ]}
-                onPress={() => setSelectedToId(item.id)}
-              >
-                <Text
-                  style={[
-                    styles.charName,
-                    selectedToId === item.id && styles.charNameActive,
-                  ]}
+            renderItem={({ item }) => {
+              const isSelected = selectedToId === item.id;
+              return (
+                <TouchableOpacity
+                  style={[styles.charItem, isSelected && styles.charItemActive]}
+                  onPress={() => setSelectedToId(item.id)}
                 >
-                  {item.name}
-                </Text>
-              </TouchableOpacity>
-            )}
+                  <Text style={[styles.charName, isSelected && styles.charNameActive]}>
+                    {item.name}
+                  </Text>
+                </TouchableOpacity>
+              );
+            }}
           />
 
-          <Text style={styles.label}>Loại quan hệ</Text>
-          <FlatList
-            data={relationshipTypes}
-            keyExtractor={(item) => item.id}
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={styles.typeList}
-            renderItem={({ item }) => (
-              <TouchableOpacity
-                style={[
-                  styles.typeChip,
-                  selectedTypeId === item.id && styles.typeChipActive,
-                ]}
-                onPress={() => setSelectedTypeId(item.id)}
-              >
-                <Text
+          <KeyboardSafeForm
+            extraBottomSpace={20}
+            autoScrollOnShow={false}
+            style={styles.formScroll}
+          >
+            <Text style={styles.label}>Loại quan hệ</Text>
+            <FlatList
+              data={relationshipTypes}
+              keyExtractor={(item) => item.id}
+              horizontal
+              nestedScrollEnabled
+              keyboardShouldPersistTaps="handled"
+              showsHorizontalScrollIndicator={false}
+              style={styles.typeList}
+              renderItem={({ item }) => (
+                <TouchableOpacity
                   style={[
-                    styles.typeText,
-                    selectedTypeId === item.id && styles.typeTextActive,
+                    styles.typeChip,
+                    selectedTypeId === item.id && styles.typeChipActive,
                   ]}
+                  onPress={() => setSelectedTypeId(item.id)}
                 >
-                  {item.label}
-                </Text>
-              </TouchableOpacity>
-            )}
-          />
-
-          <View style={styles.bidirectionalRow}>
-            <Text style={styles.bidirectionalLabel}>Cập nhật 2 chiều</Text>
-            <Switch
-              value={isBidirectional}
-              onValueChange={setIsBidirectional}
-              trackColor={{ false: '#334155', true: '#3b82f6' }}
-              thumbColor="#f8fafc"
+                  <Text
+                    style={[
+                      styles.typeText,
+                      selectedTypeId === item.id && styles.typeTextActive,
+                    ]}
+                  >
+                    {item.label}
+                  </Text>
+                </TouchableOpacity>
+              )}
             />
-          </View>
-          <Text style={styles.hint}>
-            Bật: tự tạo quan hệ ngược lại (dùng inverse_label nếu có)
-          </Text>
 
-          <TextInput
-            style={styles.input}
-            placeholder="Ghi chú (tùy chọn)"
-            placeholderTextColor="#64748b"
-            value={note}
-            onChangeText={setNote}
-          />
+            <View style={styles.bidirectionalRow}>
+              <Text style={styles.bidirectionalLabel}>Cập nhật 2 chiều</Text>
+              <Switch
+                value={isReverseOneWayLocked ? false : isBidirectional}
+                disabled={isReverseOneWayLocked}
+                onValueChange={setIsBidirectional}
+                trackColor={{ false: '#334155', true: '#3b82f6' }}
+                thumbColor="#f8fafc"
+              />
+            </View>
+            <Text style={styles.hint}>
+              {isReverseOneWayLocked
+                ? 'Đã khóa 2 chiều vì đối tượng này đang có quan hệ 1 chiều trỏ về nhân vật hiện tại.'
+                : 'Bật: hiển thị 1 dòng quan hệ 2 chiều gọn ở cả 2 phía (dùng inverse_label nếu có).'}
+            </Text>
 
-          <View style={styles.actions}>
-            <TouchableOpacity style={styles.cancelBtn} onPress={onClose}>
-              <Text style={styles.cancelText}>Hủy</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.saveBtn, loading && { opacity: 0.7 }]}
-              onPress={handleSave}
-              disabled={loading}
-            >
-              <Text style={styles.saveText}>{loading ? 'Đang lưu...' : 'Thêm quan hệ'}</Text>
-            </TouchableOpacity>
-          </View>
+            <TextInput
+              style={styles.input}
+              placeholder="Ghi chú (tùy chọn)"
+              placeholderTextColor="#64748b"
+              value={note}
+              onChangeText={setNote}
+            />
+
+            <View style={styles.actions}>
+              <TouchableOpacity style={styles.cancelBtn} onPress={resetAndClose}>
+                <Text style={styles.cancelText}>Hủy</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.saveBtn, loading && { opacity: 0.7 }]}
+                onPress={handleSave}
+                disabled={loading}
+              >
+                <Text style={styles.saveText}>
+                  {loading ? 'Đang lưu...' : 'Thêm quan hệ'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </KeyboardSafeForm>
         </View>
       </View>
     </Modal>
@@ -213,8 +271,12 @@ const styles = StyleSheet.create({
     backgroundColor: '#1e293b',
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
-    padding: 20,
-    maxHeight: '85%',
+    paddingHorizontal: 20,
+    paddingTop: 20,
+    maxHeight: '90%',
+  },
+  formScroll: {
+    flexGrow: 0,
   },
   title: { fontSize: 17, fontWeight: '700', color: '#f8fafc', marginBottom: 14 },
   label: { fontSize: 13, fontWeight: '600', color: '#94a3b8', marginBottom: 6 },
@@ -229,9 +291,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#334155',
   },
-  list: { maxHeight: 160, marginBottom: 12 },
+  list: { maxHeight: 140, marginBottom: 12 },
   charItem: {
-    paddingVertical: 12,
+    paddingVertical: 11,
     paddingHorizontal: 14,
     borderRadius: 8,
     marginBottom: 4,
@@ -240,7 +302,7 @@ const styles = StyleSheet.create({
   charItemActive: { backgroundColor: '#1d4ed8' },
   charName: { color: '#e2e8f0', fontSize: 15 },
   charNameActive: { color: '#fff', fontWeight: '700' },
-  empty: { color: '#64748b', textAlign: 'center', padding: 16 },
+  empty: { color: '#64748b', textAlign: 'center', padding: 14 },
   typeList: { maxHeight: 44, marginBottom: 12 },
   typeChip: {
     paddingHorizontal: 14,
@@ -261,7 +323,7 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   bidirectionalLabel: { color: '#e2e8f0', fontSize: 15, fontWeight: '600' },
-  hint: { color: '#64748b', fontSize: 12, marginBottom: 12 },
+  hint: { color: '#94a3b8', fontSize: 12, marginBottom: 12, lineHeight: 17 },
   actions: { flexDirection: 'row', gap: 12, marginTop: 8 },
   cancelBtn: {
     flex: 1,

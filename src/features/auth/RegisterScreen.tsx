@@ -8,12 +8,14 @@ import {
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
-  ScrollView,
 } from 'react-native';
 import { Link } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from './AuthContext';
+import { KeyboardSafeForm } from '../../core/ui/KeyboardSafeForm';
 
 export default function RegisterScreen() {
+  const insets = useSafeAreaInsets();
   const { register } = useAuth();
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
@@ -48,9 +50,8 @@ export default function RegisterScreen() {
       if (!result.success) {
         setError(result.error ?? 'Đăng ký thất bại');
       }
-      // Route Guard sẽ tự chuyển vào màn hình Tạo sách mới
     } catch (e: any) {
-      setError(e.message || 'Có lỗi xảy ra');
+      setError(e?.message || 'Có lỗi xảy ra');
     } finally {
       setLoading(false);
     }
@@ -58,12 +59,13 @@ export default function RegisterScreen() {
 
   return (
     <KeyboardAvoidingView
-      style={styles.container}
+      style={[styles.container, { paddingTop: insets.top }]}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      <ScrollView
+      <KeyboardSafeForm
         contentContainerStyle={styles.scroll}
-        keyboardShouldPersistTaps="handled"
+        extraBottomSpace={36}
+        autoScrollOnShow={false}
       >
         <View style={styles.header}>
           <Text style={styles.logo}>Tạo tài khoản</Text>
@@ -136,7 +138,7 @@ export default function RegisterScreen() {
             </Link>
           </View>
         </View>
-      </ScrollView>
+      </KeyboardSafeForm>
     </KeyboardAvoidingView>
   );
 }

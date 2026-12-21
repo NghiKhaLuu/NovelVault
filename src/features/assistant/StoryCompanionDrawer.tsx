@@ -1,6 +1,15 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
-  View, Text, TextInput, TouchableOpacity, StyleSheet, FlatList, ActivityIndicator, KeyboardAvoidingView, Platform,
+  View,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  StyleSheet,
+  FlatList,
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
+  Keyboard,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { askStoryQuestion, searchStoryContent, AssistantHit } from './storyAssistantService';
@@ -18,6 +27,24 @@ export default function StoryCompanionDrawer({ storyId, onClose }: Props) {
   const [answer, setAnswer] = useState('');
   const [hits, setHits] = useState<AssistantHit[]>([]);
   const [loading, setLoading] = useState(false);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+
+    const showSub = Keyboard.addListener(showEvent, (e) => {
+      setKeyboardHeight(e.endCoordinates?.height ?? 0);
+    });
+    const hideSub = Keyboard.addListener(hideEvent, () => {
+      setKeyboardHeight(0);
+    });
+
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   const handleSearch = async () => {
     if (!query.trim()) return;
@@ -34,14 +61,21 @@ export default function StoryCompanionDrawer({ storyId, onClose }: Props) {
     }
   };
 
+  const bottomPadding =
+    Math.max(insets.bottom, 16) + (Platform.OS === 'android' ? keyboardHeight : 0);
+
   return (
     <KeyboardAvoidingView
-      style={[styles.container, { backgroundColor: colors.card, paddingBottom: insets.bottom }]}
+      style={[
+        styles.container,
+        { backgroundColor: colors.card, paddingBottom: bottomPadding },
+      ]}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top + 8 : 0}
     >
       <View style={styles.header}>
         <Text style={[styles.title, { color: colors.text }]}>Trợ lý truyện</Text>
-        <TouchableOpacity onPress={onClose}>
+        <TouchableOpacity onPress={onClose} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
           <Text style={{ color: colors.primary, fontWeight: '600' }}>Đóng</Text>
         </TouchableOpacity>
       </View>
@@ -52,7 +86,14 @@ export default function StoryCompanionDrawer({ storyId, onClose }: Props) {
 
       <View style={styles.inputRow}>
         <TextInput
-          style={[styles.input, { backgroundColor: colors.background, color: colors.text, borderColor: colors.border }]}
+          style={[
+            styles.input,
+            {
+              backgroundColor: colors.background,
+              color: colors.text,
+              borderColor: colors.border,
+            },
+          ]}
           placeholder="Ví dụ: Nhân vật A xuất hiện chương nào?"
           placeholderTextColor={colors.textMuted}
           value={query}
@@ -60,8 +101,15 @@ export default function StoryCompanionDrawer({ storyId, onClose }: Props) {
           onSubmitEditing={handleSearch}
           returnKeyType="search"
         />
-        <TouchableOpacity style={[styles.searchBtn, { backgroundColor: colors.primary }]} onPress={handleSearch}>
-          {loading ? <ActivityIndicator color="#fff" size="small" /> : <Text style={styles.searchText}>Hỏi</Text>}
+        <TouchableOpacity
+          style={[styles.searchBtn, { backgroundColor: colors.primary }]}
+          onPress={handleSearch}
+        >
+          {loading ? (
+            <ActivityIndicator color="#fff" size="small" />
+          ) : (
+            <Text style={styles.searchText}>Hỏi</Text>
+          )}
         </TouchableOpacity>
       </View>
 
@@ -75,6 +123,8 @@ export default function StoryCompanionDrawer({ storyId, onClose }: Props) {
         data={hits}
         keyExtractor={(item, i) => item.id + i}
         style={{ marginTop: 12 }}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ paddingBottom: 12 }}
         renderItem={({ item }) => (
           <View style={[styles.hit, { borderColor: colors.border }]}>
             <Text style={{ color: colors.primary, fontSize: 11, fontWeight: '700' }}>
@@ -93,10 +143,21 @@ export default function StoryCompanionDrawer({ storyId, onClose }: Props) {
 
 const styles = StyleSheet.create({
   container: { flex: 1, padding: 16 },
-  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
   title: { fontSize: 18, fontWeight: '700' },
   inputRow: { flexDirection: 'row', gap: 8 },
-  input: { flex: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, borderWidth: 1 },
+  input: {
+    flex: 1,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderWidth: 1,
+  },
   searchBtn: { paddingHorizontal: 16, borderRadius: 10, justifyContent: 'center' },
   searchText: { color: '#fff', fontWeight: '700' },
   answerBox: { marginTop: 12, padding: 12, borderRadius: 10 },

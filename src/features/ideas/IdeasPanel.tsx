@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import {
   View,
   Text,
@@ -8,8 +8,11 @@ import {
   FlatList,
   Modal,
   Alert,
+  Keyboard,
+  Platform,
 } from 'react-native';
 import { useFocusEffect } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   getIdeasByStory,
   createIdea,
@@ -18,12 +21,14 @@ import {
 } from './ideaService';
 import { StoryIdea, IDEA_STATUSES } from '../../shared/types/story';
 import { IdeaStatus } from '../../shared/types';
+import { KeyboardSafeForm } from '../../core/ui/KeyboardSafeForm';
 
 interface Props {
   storyId: string;
 }
 
 export default function IdeasPanel({ storyId }: Props) {
+  const insets = useSafeAreaInsets();
   const [ideas, setIdeas] = useState<StoryIdea[]>([]);
   const [modalVisible, setModalVisible] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -31,6 +36,15 @@ export default function IdeasPanel({ storyId }: Props) {
   const [content, setContent] = useState('');
   const [status, setStatus] = useState<IdeaStatus>('new');
   const [tagsText, setTagsText] = useState('');
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const showSub = Keyboard.addListener(showEvent, (e) => setKeyboardHeight(e.endCoordinates?.height ?? 0));
+    const hideSub = Keyboard.addListener(hideEvent, () => setKeyboardHeight(0));
+    return () => { showSub.remove(); hideSub.remove(); };
+  }, []);
 
   const load = useCallback(async () => {
     const list = await getIdeasByStory(storyId);
@@ -160,70 +174,72 @@ export default function IdeasPanel({ storyId }: Props) {
         }
       />
 
-      <Modal visible={modalVisible} animationType="slide" transparent>
-        <View style={styles.modalOverlay}>
-          <View style={styles.modal}>
-            <Text style={styles.modalTitle}>
-              {editingId ? 'Sửa ý tưởng' : 'Thêm ý tưởng mới'}
-            </Text>
+      <Modal visible={modalVisible} animationType="slide" transparent onRequestClose={() => setModalVisible(false)}>
+        <View style={[styles.modalOverlay, { paddingBottom: Platform.OS === 'android' ? keyboardHeight : 0 }]}>
+          <View style={[styles.modal, { paddingBottom: Math.max(insets.bottom, 16) + 12 }]}>
+            <KeyboardSafeForm extraBottomSpace={24} autoScrollOnShow={false}>
+              <Text style={styles.modalTitle}>
+                {editingId ? 'Sửa ý tưởng' : 'Thêm ý tưởng mới'}
+              </Text>
 
-            <TextInput
-              style={styles.input}
-              placeholder="Tiêu đề (tùy chọn)"
-              placeholderTextColor="#64748b"
-              value={title}
-              onChangeText={setTitle}
-            />
-            <TextInput
-              style={[styles.input, styles.textArea]}
-              placeholder="Nội dung ý tưởng..."
-              placeholderTextColor="#64748b"
-              value={content}
-              onChangeText={setContent}
-              multiline
-              textAlignVertical="top"
-            />
-            <TextInput
-              style={styles.input}
-              placeholder="Tags (cách nhau bởi dấu phẩy)"
-              placeholderTextColor="#64748b"
-              value={tagsText}
-              onChangeText={setTagsText}
-            />
+              <TextInput
+                style={styles.input}
+                placeholder="Tiêu đề (tùy chọn)"
+                placeholderTextColor="#64748b"
+                value={title}
+                onChangeText={setTitle}
+              />
+              <TextInput
+                style={[styles.input, styles.textArea]}
+                placeholder="Nội dung ý tưởng..."
+                placeholderTextColor="#64748b"
+                value={content}
+                onChangeText={setContent}
+                multiline
+                textAlignVertical="top"
+              />
+              <TextInput
+                style={styles.input}
+                placeholder="Tags (cách nhau bởi dấu phẩy)"
+                placeholderTextColor="#64748b"
+                value={tagsText}
+                onChangeText={setTagsText}
+              />
 
-            <View style={styles.statusRow}>
-              {IDEA_STATUSES.map((s) => (
-                <TouchableOpacity
-                  key={s.value}
-                  style={[
-                    styles.statusChip,
-                    status === s.value && { backgroundColor: s.color },
-                  ]}
-                  onPress={() => setStatus(s.value)}
-                >
-                  <Text
+              <View style={styles.statusRow}>
+                {IDEA_STATUSES.map((s) => (
+                  <TouchableOpacity
+                    key={s.value}
                     style={[
-                      styles.statusChipText,
-                      status === s.value && { color: '#fff' },
+                      styles.statusChip,
+                      status === s.value && { backgroundColor: s.color },
                     ]}
+                    onPress={() => setStatus(s.value)}
                   >
-                    {s.label}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
+                    <Text
+                      style={[
+                        styles.statusChipText,
+                        status === s.value && { color: '#fff' },
+                      ]}
+                    >
+                      {s.label}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
 
-            <View style={styles.modalActions}>
-              <TouchableOpacity
-                style={styles.cancelBtn}
-                onPress={() => setModalVisible(false)}
-              >
-                <Text style={styles.cancelText}>Hủy</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={styles.saveBtn} onPress={handleSave}>
-                <Text style={styles.saveText}>Lưu</Text>
-              </TouchableOpacity>
-            </View>
+              <View style={styles.modalActions}>
+                <TouchableOpacity
+                  style={styles.cancelBtn}
+                  onPress={() => setModalVisible(false)}
+                >
+                  <Text style={styles.cancelText}>Hủy</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.saveBtn} onPress={handleSave}>
+                  <Text style={styles.saveText}>Lưu</Text>
+                </TouchableOpacity>
+              </View>
+            </KeyboardSafeForm>
           </View>
         </View>
       </Modal>
@@ -271,8 +287,9 @@ const styles = StyleSheet.create({
     backgroundColor: '#1e293b',
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
-    padding: 20,
-    paddingBottom: 40,
+    paddingHorizontal: 20,
+    paddingTop: 20,
+    maxHeight: '90%',
   },
   modalTitle: { fontSize: 18, fontWeight: '700', color: '#f8fafc', marginBottom: 16 },
   input: {

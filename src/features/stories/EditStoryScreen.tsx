@@ -10,7 +10,6 @@ import {
   Image,
   Alert,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useAuth } from '../auth/AuthContext';
 import {
@@ -23,11 +22,11 @@ import CoverEditor from './CoverEditor';
 import { GENRES, STORY_STATUSES } from '../../shared/types/story';
 import { CoverConfig, StoryStatus } from '../../shared/types';
 import SafeHeader from '../../shared/components/SafeHeader';
+import { KeyboardSafeForm } from '../../core/ui/KeyboardSafeForm';
 
 export default function EditStoryScreen() {
   const { storyId } = useLocalSearchParams<{ storyId: string }>();
   const { session } = useAuth();
-  const insets = useSafeAreaInsets();
 
   const [story, setStory] = useState<Story | null>(null);
   const [title, setTitle] = useState('');
@@ -69,7 +68,7 @@ export default function EditStoryScreen() {
       await updateStory(storyId, {
         title: title.trim(),
         description: description.trim() || null,
-        genre: genre,
+        genre,
         status,
         cover_uri: coverUri,
         cover_config_json: coverConfig ? JSON.stringify(coverConfig) : null,
@@ -78,7 +77,7 @@ export default function EditStoryScreen() {
         { text: 'OK', onPress: () => router.back() },
       ]);
     } catch (e: any) {
-      Alert.alert('Lỗi', e.message || 'Không thể lưu');
+      Alert.alert('Lỗi', e?.message || 'Không thể lưu');
     } finally {
       setSaving(false);
     }
@@ -122,9 +121,10 @@ export default function EditStoryScreen() {
         }
       />
 
-      <ScrollView
-        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 40 }]}
-        keyboardShouldPersistTaps="handled"
+      <KeyboardSafeForm
+        contentContainerStyle={styles.content}
+        extraBottomSpace={40}
+        autoScrollOnShow={false}
       >
         {/* Cover */}
         <TouchableOpacity
@@ -202,7 +202,7 @@ export default function EditStoryScreen() {
             <Text style={styles.saveBtnText}>Lưu thay đổi</Text>
           )}
         </TouchableOpacity>
-      </ScrollView>
+      </KeyboardSafeForm>
     </View>
   );
 }

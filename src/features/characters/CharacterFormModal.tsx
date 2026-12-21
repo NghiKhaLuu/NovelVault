@@ -8,8 +8,9 @@ import {
   Modal,
   ScrollView,
   Alert,
-  Image,
   Switch,
+  Keyboard,
+  Platform,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
@@ -23,7 +24,7 @@ import {
 import { World } from '../../shared/types/story';
 import { parseAliases } from './characterService';
 import CharacterAvatar from '../../shared/components/CharacterAvatar';
-
+import { KeyboardSafeForm } from '../../core/ui/KeyboardSafeForm';
 
 interface PendingRelation {
   toCharacterId: string;
@@ -38,7 +39,7 @@ interface Props {
   visible: boolean;
   character?: Character | null;
   worlds: World[];
-  allCharacters: Character[];          // để chọn quan hệ ngay
+  allCharacters: Character[];
   relationshipTypes: RelationshipType[];
   onCreateType: (label: string, inverse?: string) => Promise<RelationshipType>;
   onSave: (data: {
@@ -82,6 +83,7 @@ export default function CharacterFormModal({
   const [motivation, setMotivation] = useState('');
   const [avatarUri, setAvatarUri] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
 
   // Quan hệ tạm khi tạo mới
   const [pendingRelations, setPendingRelations] = useState<PendingRelation[]>([]);
@@ -90,7 +92,23 @@ export default function CharacterFormModal({
   const [relTypeId, setRelTypeId] = useState<string | null>(null);
   const [relBidirectional, setRelBidirectional] = useState(true);
   const [relNote, setRelNote] = useState('');
-  const [newTypeLabel, setNewTypeLabel] = useState('');
+
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+
+    const showSub = Keyboard.addListener(showEvent, (e) => {
+      setKeyboardHeight(e.endCoordinates?.height ?? 0);
+    });
+    const hideSub = Keyboard.addListener(hideEvent, () => {
+      setKeyboardHeight(0);
+    });
+
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   useEffect(() => {
     if (character) {
@@ -120,6 +138,7 @@ export default function CharacterFormModal({
       setAvatarUri(null);
       setPendingRelations([]);
     }
+    setShowAddRel(false);
   }, [character, visible]);
 
   const pickAvatar = async () => {
@@ -163,7 +182,6 @@ export default function CharacterFormModal({
   const handleCreateTypeQuick = async (label: string, inverse?: string) => {
     const rt = await onCreateType(label, inverse);
     setRelTypeId(rt.id);
-    setNewTypeLabel('');
   };
 
   const handleSave = async () => {
@@ -199,7 +217,6 @@ export default function CharacterFormModal({
     }
   };
 
-  // Danh sách nhân vật khác (loại trừ chính mình khi sửa)
   const otherCharacters = allCharacters.filter((c) => c.id !== character?.id);
 
   const SUGGESTED_RELATIONSHIP_TYPES: Array<{ label: string; inverse_label?: string }> = [
@@ -211,10 +228,15 @@ export default function CharacterFormModal({
   ];
 
   return (
-    <Modal visible={visible} animationType="slide" transparent>
-      <View style={styles.overlay}>
-        <View style={[styles.modal, { paddingBottom: insets.bottom + 16 }]}>
-          <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+      <View
+        style={[
+          styles.overlay,
+          { paddingBottom: keyboardHeight > 0 ? keyboardHeight : 0 },
+        ]}
+      >
+        <View style={[styles.modal, { paddingBottom: Math.max(insets.bottom, 16) }]}>
+          <KeyboardSafeForm extraBottomSpace={36} autoScrollOnShow={false}>
             <Text style={styles.title}>
               {character ? 'Sửa nhân vật' : 'Thêm nhân vật mới'}
             </Text>
@@ -390,85 +412,87 @@ export default function CharacterFormModal({
                 <Text style={styles.saveText}>{loading ? 'Đang lưu...' : 'Lưu'}</Text>
               </TouchableOpacity>
             </View>
-          </ScrollView>
+          </KeyboardSafeForm>
 
           {/* Sub-modal thêm quan hệ */}
           {showAddRel && (
             <View style={styles.subModal}>
-              <Text style={styles.subTitle}>Thêm quan hệ</Text>
+              <KeyboardSafeForm extraBottomSpace={36} autoScrollOnShow={false}>
+                <Text style={styles.subTitle}>Thêm quan hệ</Text>
 
-              <Text style={styles.label}>Đối tượng</Text>
-              <ScrollView horizontal style={styles.chipRow}>
-                {otherCharacters.map((c) => (
-                  <TouchableOpacity
-                    key={c.id}
-                    style={[styles.chip, relToId === c.id && styles.chipActive]}
-                    onPress={() => setRelToId(c.id)}
-                  >
-                    <Text style={[styles.chipText, relToId === c.id && styles.chipTextActive]}>
-                      {c.name}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </ScrollView>
+                <Text style={styles.label}>Đối tượng</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
+                  {otherCharacters.map((c) => (
+                    <TouchableOpacity
+                      key={c.id}
+                      style={[styles.chip, relToId === c.id && styles.chipActive]}
+                      onPress={() => setRelToId(c.id)}
+                    >
+                      <Text style={[styles.chipText, relToId === c.id && styles.chipTextActive]}>
+                        {c.name}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </ScrollView>
 
-              <Text style={styles.label}>Loại quan hệ</Text>
-              <ScrollView horizontal style={styles.chipRow}>
-                {relationshipTypes.map((t) => (
-                  <TouchableOpacity
-                    key={t.id}
-                    style={[styles.chip, relTypeId === t.id && styles.chipActive]}
-                    onPress={() => setRelTypeId(t.id)}
-                  >
-                    <Text style={[styles.chipText, relTypeId === t.id && styles.chipTextActive]}>
-                      {t.label}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </ScrollView>
+                <Text style={styles.label}>Loại quan hệ</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
+                  {relationshipTypes.map((t) => (
+                    <TouchableOpacity
+                      key={t.id}
+                      style={[styles.chip, relTypeId === t.id && styles.chipActive]}
+                      onPress={() => setRelTypeId(t.id)}
+                    >
+                      <Text style={[styles.chipText, relTypeId === t.id && styles.chipTextActive]}>
+                        {t.label}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </ScrollView>
 
-              {/* Gợi ý nhanh trung tính */}
-              <Text style={styles.hint}>Gợi ý nhanh (chạm để tạo):</Text>
-              <ScrollView horizontal style={styles.chipRow}>
-                {SUGGESTED_RELATIONSHIP_TYPES.map((s) => (
-                  <TouchableOpacity
-                    key={s.label}
-                    style={styles.suggestChip}
-                    onPress={() => handleCreateTypeQuick(s.label, s.inverse_label)}
-                  >
-                    <Text style={styles.suggestText}>{s.label}</Text>
-                  </TouchableOpacity>
-                ))}
-              </ScrollView>
+                {/* Gợi ý nhanh trung tính */}
+                <Text style={styles.hint}>Gợi ý nhanh (chạm để tạo):</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
+                  {SUGGESTED_RELATIONSHIP_TYPES.map((s) => (
+                    <TouchableOpacity
+                      key={s.label}
+                      style={styles.suggestChip}
+                      onPress={() => handleCreateTypeQuick(s.label, s.inverse_label)}
+                    >
+                      <Text style={styles.suggestText}>{s.label}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </ScrollView>
 
-              <View style={styles.biRow}>
-                <Text style={styles.biLabel}>Cập nhật 2 chiều</Text>
-                <Switch
-                  value={relBidirectional}
-                  onValueChange={setRelBidirectional}
-                  trackColor={{ false: '#334155', true: '#3b82f6' }}
+                <View style={styles.biRow}>
+                  <Text style={styles.biLabel}>Cập nhật 2 chiều</Text>
+                  <Switch
+                    value={relBidirectional}
+                    onValueChange={setRelBidirectional}
+                    trackColor={{ false: '#334155', true: '#3b82f6' }}
+                  />
+                </View>
+
+                <TextInput
+                  style={styles.input}
+                  placeholder="Ghi chú (tùy chọn)"
+                  placeholderTextColor="#64748b"
+                  value={relNote}
+                  onChangeText={setRelNote}
                 />
-              </View>
 
-              <TextInput
-                style={styles.input}
-                placeholder="Ghi chú (tùy chọn)"
-                placeholderTextColor="#64748b"
-                value={relNote}
-                onChangeText={setRelNote}
-              />
-
-              <View style={styles.actions}>
-                <TouchableOpacity
-                  style={styles.cancelBtn}
-                  onPress={() => setShowAddRel(false)}
-                >
-                  <Text style={styles.cancelText}>Đóng</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.saveBtn} onPress={addPendingRelation}>
-                  <Text style={styles.saveText}>Thêm</Text>
-                </TouchableOpacity>
-              </View>
+                <View style={styles.actions}>
+                  <TouchableOpacity
+                    style={styles.cancelBtn}
+                    onPress={() => setShowAddRel(false)}
+                  >
+                    <Text style={styles.cancelText}>Đóng</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={styles.saveBtn} onPress={addPendingRelation}>
+                    <Text style={styles.saveText}>Thêm</Text>
+                  </TouchableOpacity>
+                </View>
+              </KeyboardSafeForm>
             </View>
           )}
         </View>

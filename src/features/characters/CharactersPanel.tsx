@@ -38,6 +38,7 @@ import CharacterFormModal from './CharacterFormModal';
 import AddRelationshipModal from './AddRelationshipModal';
 import RelationshipGraph from './RelationshipGraph';
 import CharacterAvatar from '../../shared/components/CharacterAvatar';
+import { KeyboardSafeForm } from '../../core/ui/KeyboardSafeForm';
 
 interface Props {
   storyId: string;
@@ -64,6 +65,8 @@ export default function CharactersPanel({ storyId }: Props) {
   const [typeModalVisible, setTypeModalVisible] = useState(false);
   const [newTypeLabel, setNewTypeLabel] = useState('');
   const [newTypeInverse, setNewTypeInverse] = useState('');
+
+  const [expandedRelIds, setExpandedRelIds] = useState<Record<string, boolean>>({});
 
   const load = useCallback(async () => {
     const [chars, ws, types, rels] = await Promise.all([
@@ -267,6 +270,77 @@ export default function CharactersPanel({ storyId }: Props) {
   const getCharName = (id: string) =>
     characters.find((c) => c.id === id)?.name || '???';
 
+  // Danh sách ID nhân vật đang có quan hệ 1 chiều trỏ ngược về relFromChar
+  const reverseOneWayTargetIds = React.useMemo(() => {
+    if (!relFromChar) return [];
+    return relationships
+      .filter(
+        (r) =>
+          r.to_character_id === relFromChar.id &&
+          r.is_bidirectional !== 1
+      )
+      .map((r) => r.from_character_id);
+  }, [relationships, relFromChar]);
+
+  // Chuẩn hóa danh sách quan hệ của detailChar: tránh 2 dòng trùng cho 2 chiều
+  const normalizedDetailRels = React.useMemo(() => {
+    if (!detailChar) return [];
+
+    const seenPairKeys = new Set<string>();
+    const result: Array<{
+      primary: CharacterRelationship;
+      isFrom: boolean;
+      otherId: string;
+      isBidirectional: boolean;
+      reverseRel?: CharacterRelationship;
+    }> = [];
+
+    for (const r of detailRels) {
+      const isFrom = r.from_character_id === detailChar.id;
+      const otherId = isFrom ? r.to_character_id : r.from_character_id;
+      const isBi = r.is_bidirectional === 1;
+
+      if (isBi) {
+        const pairKey = [detailChar.id, otherId].sort().join('__') + `::${r.relationship_type_id}::bi`;
+        if (seenPairKeys.has(pairKey)) continue;
+        seenPairKeys.add(pairKey);
+
+        result.push({
+          primary: r,
+          isFrom: true,
+          otherId,
+          isBidirectional: true,
+        });
+        continue;
+      }
+
+      // Quan hệ 1 chiều: gộp chiều ngược nếu cùng cặp để bấm mở rộng xem
+      const oneWayPairKey = [detailChar.id, otherId].sort().join('__') + '::1way';
+      const existingIdx = result.findIndex((item) => {
+        if (item.isBidirectional) return false;
+        const k = [detailChar.id, item.otherId].sort().join('__') + '::1way';
+        return k === oneWayPairKey;
+      });
+
+      if (existingIdx >= 0) {
+        const existing = result[existingIdx];
+        if (existing.isFrom !== isFrom && !existing.reverseRel) {
+          existing.reverseRel = r;
+        }
+        continue;
+      }
+
+      result.push({
+        primary: r,
+        isFrom,
+        otherId,
+        isBidirectional: false,
+      });
+    }
+
+    return result;
+  }, [detailChar, detailRels]);
+
   if (graphMode !== 'none') {
     return (
       <View style={styles.container}>
@@ -383,6 +457,7 @@ export default function CharactersPanel({ storyId }: Props) {
           fromCharacter={relFromChar}
           allCharacters={characters}
           relationshipTypes={relTypes}
+          reverseOneWayTargetIds={reverseOneWayTargetIds}
           onAdd={handleAddRel}
           onClose={() => {
             setRelModalVisible(false);
@@ -463,26 +538,52 @@ export default function CharactersPanel({ storyId }: Props) {
                 </View>
 
                 <Text style={styles.relTitle}>Mối quan hệ</Text>
-                {detailRels.length === 0 ? (
+                {normalizedDetailRels.length === 0 ? (
                   <Text style={styles.empty}>Chưa có quan hệ nào</Text>
                 ) : (
-                  detailRels.map((r) => {
-                    const isFrom = r.from_character_id === detailChar.id;
-                    const otherId = isFrom ? r.to_character_id : r.from_character_id;
-                    const label = getTypeLabel(r.relationship_type_id, !isFrom);
+                  normalizedDetailRels.map(({ primary, isFrom, otherId, isBidirectional, reverseRel }) => {
+                    const label = getTypeLabel(primary.relationship_type_id, !isFrom);
+                    const isExpanded = !!expandedRelIds[primary.id];
+                    const mainLine = isBidirectional
+                      ? `${detailChar.name} (${label}) ${getCharName(otherId)}`
+                      : isFrom
+                        ? `${detailChar.name} (${label}) ${getCharName(otherId)}`
+                        : `${detailChar.name} (${label}) ${getCharName(otherId)}`;
+
                     return (
                       <TouchableOpacity
-                        key={r.id}
+                        key={primary.id}
                         style={styles.relItem}
-                        onLongPress={() => handleRemoveRel(r.id)}
+                        onPress={() => {
+                          if (reverseRel || primary.note) {
+                            setExpandedRelIds((prev) => ({
+                              ...prev,
+                              [primary.id]: !prev[primary.id],
+                            }));
+                          }
+                        }}
+                        onLongPress={() => handleRemoveRel(primary.id)}
                       >
-                        <Text style={styles.relText}>
-                          {isFrom ? '→' : '←'} {getCharName(otherId)}{' '}
-                          <Text style={styles.relLabel}>({label})</Text>
-                        </Text>
-                        {r.is_bidirectional === 1 && (
-                          <Text style={styles.biTag}>2 chiều</Text>
-                        )}
+                        <View style={{ flex: 1 }}>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                            <Text style={styles.relText}>{mainLine}</Text>
+                            {isBidirectional && (
+                              <Text style={styles.biTag}>2 chiều</Text>
+                            )}
+                          </View>
+
+                          {primary.note ? (
+                            <Text style={styles.typeInverse}>Ghi chú: {primary.note}</Text>
+                          ) : null}
+
+                          {isExpanded && reverseRel && (
+                            <Text style={styles.typeInverse}>
+                              Chiều ngược: {getCharName(reverseRel.from_character_id)} (
+                              {getTypeLabel(reverseRel.relationship_type_id, false)})
+                              {reverseRel.note ? ` — ${reverseRel.note}` : ''}
+                            </Text>
+                          )}
+                        </View>
                       </TouchableOpacity>
                     );
                   })
@@ -504,89 +605,91 @@ export default function CharactersPanel({ storyId }: Props) {
       <Modal visible={typeModalVisible} animationType="slide" transparent>
         <View style={styles.overlay}>
           <View style={styles.detailModal}>
-            <Text style={styles.detailName}>Quản lý loại quan hệ</Text>
-            <Text style={styles.hint}>
-              Không có loại mặc định cứng. Bạn toàn quyền thêm / sửa / xóa.
-            </Text>
+            <KeyboardSafeForm extraBottomSpace={28} autoScrollOnShow={false}>
+              <Text style={styles.detailName}>Quản lý loại quan hệ</Text>
+              <Text style={styles.hint}>
+                Không có loại mặc định cứng. Bạn toàn quyền thêm / sửa / xóa.
+              </Text>
 
-            <FlatList
-              data={relTypes}
-              keyExtractor={(item) => item.id}
-              style={{ maxHeight: 220 }}
-              ListEmptyComponent={
-                <Text style={styles.empty}>Chưa có loại quan hệ nào</Text>
-              }
-              renderItem={({ item }) => (
-                <View style={styles.typeRow}>
-                  <View>
-                    <Text style={styles.typeLabel}>{item.label}</Text>
-                    {item.inverse_label ? (
-                      <Text style={styles.typeInverse}>Ngược: {item.inverse_label}</Text>
-                    ) : null}
-                  </View>
-                  <TouchableOpacity
-                    onPress={() => {
-                      Alert.alert('Xóa loại quan hệ', `Xóa “${item.label}”?`, [
-                        { text: 'Hủy', style: 'cancel' },
-                        {
-                          text: 'Xóa',
-                          style: 'destructive',
-                          onPress: async () => {
-                            await deleteRelationshipType(item.id);
-                            await load();
+              <FlatList
+                data={relTypes}
+                keyExtractor={(item) => item.id}
+                style={{ maxHeight: 220 }}
+                ListEmptyComponent={
+                  <Text style={styles.empty}>Chưa có loại quan hệ nào</Text>
+                }
+                renderItem={({ item }) => (
+                  <View style={styles.typeRow}>
+                    <View>
+                      <Text style={styles.typeLabel}>{item.label}</Text>
+                      {item.inverse_label ? (
+                        <Text style={styles.typeInverse}>Ngược: {item.inverse_label}</Text>
+                      ) : null}
+                    </View>
+                    <TouchableOpacity
+                      onPress={() => {
+                        Alert.alert('Xóa loại quan hệ', `Xóa “${item.label}”?`, [
+                          { text: 'Hủy', style: 'cancel' },
+                          {
+                            text: 'Xóa',
+                            style: 'destructive',
+                            onPress: async () => {
+                              await deleteRelationshipType(item.id);
+                              await load();
+                            },
                           },
-                        },
-                      ]);
+                        ]);
+                      }}
+                    >
+                      <Text style={styles.deleteType}>Xóa</Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
+              />
+
+              <Text style={styles.label}>Thêm loại mới</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="Nhãn (vd: Bạn thân)"
+                placeholderTextColor="#64748b"
+                value={newTypeLabel}
+                onChangeText={setNewTypeLabel}
+              />
+              <TextInput
+                style={styles.input}
+                placeholder="Nhãn ngược (tùy chọn)"
+                placeholderTextColor="#64748b"
+                value={newTypeInverse}
+                onChangeText={setNewTypeInverse}
+              />
+
+              <Text style={styles.hint}>Gợi ý nhanh:</Text>
+              <ScrollView horizontal style={{ maxHeight: 36, marginBottom: 8 }}>
+                {SUGGESTED_RELATIONSHIP_TYPES.map((s) => (
+                  <TouchableOpacity
+                    key={s.label}
+                    style={styles.suggestChip}
+                    onPress={() => {
+                      setNewTypeLabel(s.label);
+                      setNewTypeInverse(s.inverse_label ?? '');
                     }}
                   >
-                    <Text style={styles.deleteType}>Xóa</Text>
+                    <Text style={styles.suggestText}>{s.label}</Text>
                   </TouchableOpacity>
-                </View>
-              )}
-            />
+                ))}
+              </ScrollView>
 
-            <Text style={styles.label}>Thêm loại mới</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="Nhãn (vd: Bạn thân)"
-              placeholderTextColor="#64748b"
-              value={newTypeLabel}
-              onChangeText={setNewTypeLabel}
-            />
-            <TextInput
-              style={styles.input}
-              placeholder="Nhãn ngược (tùy chọn)"
-              placeholderTextColor="#64748b"
-              value={newTypeInverse}
-              onChangeText={setNewTypeInverse}
-            />
+              <TouchableOpacity style={styles.addBtn} onPress={handleAddType}>
+                <Text style={styles.addBtnText}>Thêm loại quan hệ</Text>
+              </TouchableOpacity>
 
-            <Text style={styles.hint}>Gợi ý nhanh:</Text>
-            <ScrollView horizontal style={{ maxHeight: 36, marginBottom: 8 }}>
-              {SUGGESTED_RELATIONSHIP_TYPES.map((s) => (
-                <TouchableOpacity
-                  key={s.label}
-                  style={styles.suggestChip}
-                  onPress={() => {
-                    setNewTypeLabel(s.label);
-                    setNewTypeInverse(s.inverse_label ?? '');
-                  }}
-                >
-                  <Text style={styles.suggestText}>{s.label}</Text>
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
-
-            <TouchableOpacity style={styles.addBtn} onPress={handleAddType}>
-              <Text style={styles.addBtnText}>Thêm loại quan hệ</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.closeDetail}
-              onPress={() => setTypeModalVisible(false)}
-            >
-              <Text style={styles.closeDetailText}>Đóng</Text>
-            </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.closeDetail}
+                onPress={() => setTypeModalVisible(false)}
+              >
+                <Text style={styles.closeDetailText}>Đóng</Text>
+              </TouchableOpacity>
+            </KeyboardSafeForm>
           </View>
         </View>
       </Modal>

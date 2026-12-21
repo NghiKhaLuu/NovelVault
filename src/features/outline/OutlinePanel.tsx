@@ -1,17 +1,29 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import {
-  View, Text, TouchableOpacity, StyleSheet, FlatList, TextInput, Modal, Alert,
+  View, Text, TouchableOpacity, StyleSheet, FlatList, TextInput, Modal, Alert, Keyboard, Platform,
 } from 'react-native';
 import { useFocusEffect } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getOutlineItems, createOutlineItem, deleteOutlineItem, OutlineItem } from './outlineService';
 import { useTheme } from '../../core/theme/ThemeContext';
+import { KeyboardSafeForm } from '../../core/ui/KeyboardSafeForm';
 
 export default function OutlinePanel({ storyId }: { storyId: string }) {
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
   const [items, setItems] = useState<OutlineItem[]>([]);
   const [visible, setVisible] = useState(false);
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const showSub = Keyboard.addListener(showEvent, (e) => setKeyboardHeight(e.endCoordinates?.height ?? 0));
+    const hideSub = Keyboard.addListener(hideEvent, () => setKeyboardHeight(0));
+    return () => { showSub.remove(); hideSub.remove(); };
+  }, []);
 
   const load = useCallback(async () => {
     setItems(await getOutlineItems(storyId));
@@ -68,33 +80,36 @@ export default function OutlinePanel({ storyId }: { storyId: string }) {
         )}
       />
 
-      <Modal visible={visible} transparent animationType="slide">
-        <View style={styles.overlay}>
-          <View style={[styles.modal, { backgroundColor: colors.card }]}>
-            <Text style={[styles.modalTitle, { color: colors.text }]}>Thêm mục dàn ý</Text>
-            <TextInput
-              style={[styles.input, { backgroundColor: colors.background, color: colors.text, borderColor: colors.border }]}
-              placeholder="Tiêu đề (vd: Arc 1, Cao trào...)"
-              placeholderTextColor={colors.textMuted}
-              value={title}
-              onChangeText={setTitle}
-            />
-            <TextInput
-              style={[styles.input, { backgroundColor: colors.background, color: colors.text, borderColor: colors.border, minHeight: 100 }]}
-              placeholder="Nội dung / Ghi chú"
-              placeholderTextColor={colors.textMuted}
-              value={content}
-              onChangeText={setContent}
-              multiline
-            />
-            <View style={{ flexDirection: 'row', gap: 12 }}>
-              <TouchableOpacity style={[styles.btn, { backgroundColor: colors.border }]} onPress={() => setVisible(false)}>
-                <Text style={{ color: colors.text }}>Hủy</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={[styles.btn, { backgroundColor: colors.primary }]} onPress={handleCreate}>
-                <Text style={{ color: '#fff', fontWeight: '700' }}>Lưu</Text>
-              </TouchableOpacity>
-            </View>
+      <Modal visible={visible} transparent animationType="slide" onRequestClose={() => setVisible(false)}>
+        <View style={[styles.overlay, { paddingBottom: Platform.OS === 'android' ? keyboardHeight : 0 }]}>
+          <View style={[styles.modal, { backgroundColor: colors.card, paddingBottom: Math.max(insets.bottom, 16) + 8 }]}>
+            <KeyboardSafeForm extraBottomSpace={20} autoScrollOnShow={false}>
+              <Text style={[styles.modalTitle, { color: colors.text }]}>Thêm mục dàn ý</Text>
+              <TextInput
+                style={[styles.input, { backgroundColor: colors.background, color: colors.text, borderColor: colors.border }]}
+                placeholder="Tiêu đề (vd: Arc 1, Cao trào...)"
+                placeholderTextColor={colors.textMuted}
+                value={title}
+                onChangeText={setTitle}
+              />
+              <TextInput
+                style={[styles.input, { backgroundColor: colors.background, color: colors.text, borderColor: colors.border, minHeight: 100 }]}
+                placeholder="Nội dung / Ghi chú"
+                placeholderTextColor={colors.textMuted}
+                value={content}
+                onChangeText={setContent}
+                multiline
+                textAlignVertical="top"
+              />
+              <View style={{ flexDirection: 'row', gap: 12 }}>
+                <TouchableOpacity style={[styles.btn, { backgroundColor: colors.border }]} onPress={() => setVisible(false)}>
+                  <Text style={{ color: colors.text }}>Hủy</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={[styles.btn, { backgroundColor: colors.primary }]} onPress={handleCreate}>
+                  <Text style={{ color: '#fff', fontWeight: '700' }}>Lưu</Text>
+                </TouchableOpacity>
+              </View>
+            </KeyboardSafeForm>
           </View>
         </View>
       </Modal>
@@ -110,7 +125,7 @@ const styles = StyleSheet.create({
   card: { padding: 14, borderRadius: 12, marginBottom: 10, borderWidth: 1 },
   cardTitle: { fontSize: 15, fontWeight: '700', marginTop: 4, marginBottom: 4 },
   overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
-  modal: { borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20 },
+  modal: { borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingHorizontal: 20, paddingTop: 20, maxHeight: '88%' },
   modalTitle: { fontSize: 18, fontWeight: '700', marginBottom: 16 },
   input: { borderRadius: 10, padding: 12, marginBottom: 12, borderWidth: 1 },
   btn: { flex: 1, padding: 14, borderRadius: 10, alignItems: 'center' },

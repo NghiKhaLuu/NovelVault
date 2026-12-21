@@ -8,13 +8,14 @@ import {
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
-  ScrollView,
-  Alert,
 } from 'react-native';
-import { Link, router } from 'expo-router';
+import { Link } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from './AuthContext';
+import { KeyboardSafeForm } from '../../core/ui/KeyboardSafeForm';
 
 export default function LoginScreen() {
+  const insets = useSafeAreaInsets();
   const { login } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -29,9 +30,8 @@ export default function LoginScreen() {
       if (!result.success) {
         setError(result.error ?? 'Đăng nhập thất bại');
       }
-      // Route Guard ở _layout sẽ tự điều hướng
     } catch (e: any) {
-      setError(e.message || 'Có lỗi xảy ra');
+      setError(e?.message || 'Có lỗi xảy ra');
     } finally {
       setLoading(false);
     }
@@ -39,12 +39,13 @@ export default function LoginScreen() {
 
   return (
     <KeyboardAvoidingView
-      style={styles.container}
+      style={[styles.container, { paddingTop: insets.top }]}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      <ScrollView
+      <KeyboardSafeForm
         contentContainerStyle={styles.scroll}
-        keyboardShouldPersistTaps="handled"
+        extraBottomSpace={32}
+        autoScrollOnShow={false}
       >
         <View style={styles.header}>
           <Text style={styles.logo}>NovelVault</Text>
@@ -98,7 +99,7 @@ export default function LoginScreen() {
             </Link>
           </View>
         </View>
-      </ScrollView>
+      </KeyboardSafeForm>
     </KeyboardAvoidingView>
   );
 }
