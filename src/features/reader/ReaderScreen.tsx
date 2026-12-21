@@ -114,6 +114,7 @@ export default function ReaderScreen({ chapterId, onClose }: Props) {
               {speaking ? '⏹' : '🔊'}
             </Text>
           </TouchableOpacity>
+          
         </View>
       </View>
 

@@ -177,6 +177,32 @@ async function migrateToV3(db: SQLiteDatabase): Promise<void> {
   await setVersion(db, 3);
   console.log('[migration] Migrated to v3 successfully');
 }
+async function migrateToV4(db: SQLiteDatabase): Promise<void> {
+  await db.execAsync(`
+    CREATE TABLE IF NOT EXISTS sync_queue (
+      id TEXT PRIMARY KEY NOT NULL,
+      entity_type TEXT NOT NULL,
+      entity_id TEXT NOT NULL,
+      action TEXT NOT NULL, -- create | update | delete
+      payload_json TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      attempts INTEGER NOT NULL DEFAULT 0,
+      last_error TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS drive_backup_meta (
+      id TEXT PRIMARY KEY NOT NULL,
+      drive_file_id TEXT,
+      file_name TEXT NOT NULL,
+      schema_version INTEGER,
+      app_version TEXT,
+      checksum TEXT,
+      story_count INTEGER,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+  `);
+  await setVersion(db, 4);
+}
 
 export async function runMigrations(
   db: SQLiteDatabase,
@@ -199,5 +225,8 @@ export async function runMigrations(
   }
   if (current < 3) {
     await migrateToV3(db);
+  }
+  if (current < 4) {
+    await migrateToV4(db);
   }
 }

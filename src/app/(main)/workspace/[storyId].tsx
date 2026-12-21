@@ -71,6 +71,9 @@ export default function WorkspaceScreen() {
         <TouchableOpacity onPress={() => setCompanionOpen(true)}>
           <Text style={{ color: colors.primary, fontWeight: '600' }}>Trợ lý</Text>
         </TouchableOpacity>
+        <TouchableOpacity onPress={() => router.push(`/(main)/workspace/export/${storyId}`)}>
+          <Text style={{ color: colors.primary, fontWeight: '600' }}>Xuất</Text>
+        </TouchableOpacity>
       </View>
 
       {/* Tab bar cuộn ngang */}

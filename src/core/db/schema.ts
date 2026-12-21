@@ -4,7 +4,7 @@
  * Không bao giờ DROP.
  */
 
-export const CURRENT_SCHEMA_VERSION = 3;
+export const CURRENT_SCHEMA_VERSION = 4;
 
 export const CREATE_TABLES_SQL = `
 -- Schema migrations
