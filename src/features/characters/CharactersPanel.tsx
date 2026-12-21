@@ -26,12 +26,18 @@ import {
   parseAliases,
 } from './characterService';
 import { getWorldsByStory } from '../worlds/worldService';
-import { Character, RelationshipType, CharacterRelationship } from '../../shared/types/character';
+import {
+  Character,
+  RelationshipType,
+  CharacterRelationship,
+  CHARACTER_ROLES,
+  CharacterGender,
+} from '../../shared/types/character';
 import { World } from '../../shared/types/story';
 import CharacterFormModal from './CharacterFormModal';
 import AddRelationshipModal from './AddRelationshipModal';
 import RelationshipGraph from './RelationshipGraph';
-import { CHARACTER_ROLES } from '../../shared/types/character';
+import CharacterAvatar from '../../shared/components/CharacterAvatar';
 
 interface Props {
   storyId: string;
@@ -94,26 +100,75 @@ export default function CharactersPanel({ storyId }: Props) {
     role: string | null;
     worldId: string | null;
     bio: string;
+    gender: CharacterGender;
+    ageText: string;
+    appearance: string;
+    personality: string;
+    motivation: string;
+    avatarUri: string | null;
+    pendingRelations: {
+      toCharacterId: string;
+      relationshipTypeId: string;
+      isBidirectional: boolean;
+      note: string;
+    }[];
   }) => {
+    let charId = editingChar?.id;
+
     if (editingChar) {
       await updateCharacter(editingChar.id, {
         name: data.name,
-        aliases_json: JSON.stringify(data.aliases),
-        role: data.role || undefined,
+        aliases_json: data.aliases.length ? JSON.stringify(data.aliases) : null,
+        role: data.role,
         world_id: data.worldId,
-        bio: data.bio,
+        bio: data.bio || null,
+        gender: data.gender,
+        age_text: data.ageText || null,
+        appearance: data.appearance || null,
+        personality: data.personality || null,
+        motivation: data.motivation || null,
+        avatar_uri: data.avatarUri,
       });
     } else {
-      await createCharacter({
+      const created = await createCharacter({
         storyId,
         name: data.name,
         aliases: data.aliases,
-        role: data.role || undefined,
+        role: data.role,
         worldId: data.worldId,
         bio: data.bio,
+        gender: data.gender,
+        ageText: data.ageText,
+        appearance: data.appearance,
+        personality: data.personality,
+        motivation: data.motivation,
+        avatarUri: data.avatarUri,
       });
+      charId = created.id;
+
+      // Thêm các quan hệ pending
+      for (const pr of data.pendingRelations) {
+        await addRelationship({
+          storyId,
+          fromCharacterId: created.id,
+          toCharacterId: pr.toCharacterId,
+          relationshipTypeId: pr.relationshipTypeId,
+          isBidirectional: pr.isBidirectional,
+          note: pr.note,
+        });
+      }
     }
     await load();
+  };
+
+  const handleCreateType = async (label: string, inverse?: string) => {
+    const rt = await createRelationshipType({
+      storyId,
+      label,
+      inverseLabel: inverse,
+    });
+    await load();
+    return rt;
   };
 
   const handleDeleteCharacter = (c: Character) => {
@@ -198,10 +253,20 @@ export default function CharactersPanel({ storyId }: Props) {
     return t.label;
   };
 
+  const SUGGESTED_RELATIONSHIP_TYPES: Array<{
+    label: string;
+    inverse_label?: string;
+  }> = [
+      { label: 'Đồng minh', inverse_label: 'Đồng minh' },
+      { label: 'Đối thủ', inverse_label: 'Đối thủ' },
+      { label: 'Gia đình', inverse_label: 'Gia đình' },
+      { label: 'Cấp trên', inverse_label: 'Cấp dưới' },
+      { label: 'Thầy / Trò', inverse_label: 'Học trò / Thầy' },
+    ];
+
   const getCharName = (id: string) =>
     characters.find((c) => c.id === id)?.name || '???';
 
-  // ===== Render =====
   if (graphMode !== 'none') {
     return (
       <View style={styles.container}>
@@ -219,6 +284,11 @@ export default function CharactersPanel({ storyId }: Props) {
           characters={characters}
           relationships={relationships}
           relationshipTypes={relTypes}
+          onNodePress={(id) => {
+            const c = characters.find((ch) => ch.id === id);
+            if (c) openDetail(c);
+          }}
+          onPositionsChanged={load}
         />
       </View>
     );
@@ -229,10 +299,7 @@ export default function CharactersPanel({ storyId }: Props) {
       <View style={styles.toolbar}>
         <Text style={styles.sectionTitle}>Nhân vật ({characters.length})</Text>
         <View style={styles.toolbarRight}>
-          <TouchableOpacity
-            style={styles.smallBtn}
-            onPress={() => setTypeModalVisible(true)}
-          >
+          <TouchableOpacity style={styles.smallBtn} onPress={() => setTypeModalVisible(true)}>
             <Text style={styles.smallBtnText}>Loại QH</Text>
           </TouchableOpacity>
           <TouchableOpacity style={styles.addBtn} onPress={openCreate}>
@@ -270,37 +337,46 @@ export default function CharactersPanel({ storyId }: Props) {
               onPress={() => openDetail(item)}
               onLongPress={() => handleDeleteCharacter(item)}
             >
-              <View style={styles.cardHeader}>
-                <Text style={styles.cardName}>{item.name}</Text>
-                {roleLabel ? (
-                  <View style={styles.roleBadge}>
-                    <Text style={styles.roleText}>{roleLabel}</Text>
-                  </View>
+              <CharacterAvatar
+                name={item.name}
+                gender={item.gender}
+                avatarUri={item.avatar_uri}
+                size={48}
+              />
+              <View style={styles.cardBody}>
+                <View style={styles.cardHeader}>
+                  <Text style={styles.cardName}>{item.name}</Text>
+                  {roleLabel ? (
+                    <View style={styles.roleBadge}>
+                      <Text style={styles.roleText}>{roleLabel}</Text>
+                    </View>
+                  ) : null}
+                </View>
+                {aliases.length > 0 && (
+                  <Text style={styles.aliases}>{aliases.join(' • ')}</Text>
+                )}
+                {item.bio ? (
+                  <Text style={styles.bio} numberOfLines={2}>
+                    {item.bio}
+                  </Text>
                 ) : null}
               </View>
-              {aliases.length > 0 && (
-                <Text style={styles.aliases}>{aliases.join(' • ')}</Text>
-              )}
-              {item.bio ? (
-                <Text style={styles.bio} numberOfLines={2}>
-                  {item.bio}
-                </Text>
-              ) : null}
             </TouchableOpacity>
           );
         }}
       />
 
-      {/* Character Form */}
       <CharacterFormModal
         visible={formVisible}
         character={editingChar}
         worlds={worlds}
+        allCharacters={characters}
+        relationshipTypes={relTypes}
+        onCreateType={handleCreateType}
         onSave={handleSaveCharacter}
         onClose={() => setFormVisible(false)}
       />
 
-      {/* Add Relationship */}
       {relFromChar && (
         <AddRelationshipModal
           visible={relModalVisible}
@@ -321,7 +397,39 @@ export default function CharactersPanel({ storyId }: Props) {
           <View style={styles.detailModal}>
             {detailChar && (
               <ScrollView>
-                <Text style={styles.detailName}>{detailChar.name}</Text>
+                <View style={styles.detailHeader}>
+                  <CharacterAvatar
+                    name={detailChar.name}
+                    gender={detailChar.gender}
+                    avatarUri={detailChar.avatar_uri}
+                    size={64}
+                  />
+                  <View style={{ flex: 1, marginLeft: 12 }}>
+                    <Text style={styles.detailName}>{detailChar.name}</Text>
+                    {detailChar.age_text ? (
+                      <Text style={styles.detailMeta}>{detailChar.age_text}</Text>
+                    ) : null}
+                  </View>
+                </View>
+
+                {detailChar.appearance ? (
+                  <Text style={styles.detailSection}>
+                    <Text style={styles.detailLabel}>Ngoại hình: </Text>
+                    {detailChar.appearance}
+                  </Text>
+                ) : null}
+                {detailChar.personality ? (
+                  <Text style={styles.detailSection}>
+                    <Text style={styles.detailLabel}>Tính cách: </Text>
+                    {detailChar.personality}
+                  </Text>
+                ) : null}
+                {detailChar.motivation ? (
+                  <Text style={styles.detailSection}>
+                    <Text style={styles.detailLabel}>Động cơ: </Text>
+                    {detailChar.motivation}
+                  </Text>
+                ) : null}
                 {detailChar.bio ? (
                   <Text style={styles.detailBio}>{detailChar.bio}</Text>
                 ) : null}
@@ -397,40 +505,42 @@ export default function CharactersPanel({ storyId }: Props) {
         <View style={styles.overlay}>
           <View style={styles.detailModal}>
             <Text style={styles.detailName}>Quản lý loại quan hệ</Text>
+            <Text style={styles.hint}>
+              Không có loại mặc định cứng. Bạn toàn quyền thêm / sửa / xóa.
+            </Text>
 
             <FlatList
               data={relTypes}
               keyExtractor={(item) => item.id}
-              style={{ maxHeight: 260 }}
+              style={{ maxHeight: 220 }}
+              ListEmptyComponent={
+                <Text style={styles.empty}>Chưa có loại quan hệ nào</Text>
+              }
               renderItem={({ item }) => (
                 <View style={styles.typeRow}>
                   <View>
                     <Text style={styles.typeLabel}>{item.label}</Text>
                     {item.inverse_label ? (
-                      <Text style={styles.typeInverse}>
-                        Ngược: {item.inverse_label}
-                      </Text>
+                      <Text style={styles.typeInverse}>Ngược: {item.inverse_label}</Text>
                     ) : null}
                   </View>
-                  {item.is_default === 0 && (
-                    <TouchableOpacity
-                      onPress={() => {
-                        Alert.alert('Xóa loại quan hệ', 'Xóa loại này?', [
-                          { text: 'Hủy', style: 'cancel' },
-                          {
-                            text: 'Xóa',
-                            style: 'destructive',
-                            onPress: async () => {
-                              await deleteRelationshipType(item.id);
-                              await load();
-                            },
+                  <TouchableOpacity
+                    onPress={() => {
+                      Alert.alert('Xóa loại quan hệ', `Xóa “${item.label}”?`, [
+                        { text: 'Hủy', style: 'cancel' },
+                        {
+                          text: 'Xóa',
+                          style: 'destructive',
+                          onPress: async () => {
+                            await deleteRelationshipType(item.id);
+                            await load();
                           },
-                        ]);
-                      }}
-                    >
-                      <Text style={styles.deleteType}>Xóa</Text>
-                    </TouchableOpacity>
-                  )}
+                        },
+                      ]);
+                    }}
+                  >
+                    <Text style={styles.deleteType}>Xóa</Text>
+                  </TouchableOpacity>
                 </View>
               )}
             />
@@ -438,18 +548,35 @@ export default function CharactersPanel({ storyId }: Props) {
             <Text style={styles.label}>Thêm loại mới</Text>
             <TextInput
               style={styles.input}
-              placeholder="Nhãn (vd: Sư đồ)"
+              placeholder="Nhãn (vd: Bạn thân)"
               placeholderTextColor="#64748b"
               value={newTypeLabel}
               onChangeText={setNewTypeLabel}
             />
             <TextInput
               style={styles.input}
-              placeholder="Nhãn ngược (vd: Đồ đệ/Sư phụ) – tùy chọn"
+              placeholder="Nhãn ngược (tùy chọn)"
               placeholderTextColor="#64748b"
               value={newTypeInverse}
               onChangeText={setNewTypeInverse}
             />
+
+            <Text style={styles.hint}>Gợi ý nhanh:</Text>
+            <ScrollView horizontal style={{ maxHeight: 36, marginBottom: 8 }}>
+              {SUGGESTED_RELATIONSHIP_TYPES.map((s) => (
+                <TouchableOpacity
+                  key={s.label}
+                  style={styles.suggestChip}
+                  onPress={() => {
+                    setNewTypeLabel(s.label);
+                    setNewTypeInverse(s.inverse_label ?? '');
+                  }}
+                >
+                  <Text style={styles.suggestText}>{s.label}</Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+
             <TouchableOpacity style={styles.addBtn} onPress={handleAddType}>
               <Text style={styles.addBtnText}>Thêm loại quan hệ</Text>
             </TouchableOpacity>
@@ -503,13 +630,17 @@ const styles = StyleSheet.create({
   graphBtnText: { color: '#94a3b8', fontSize: 13, fontWeight: '600' },
   backLink: { color: '#60a5fa', fontSize: 14, fontWeight: '600' },
   card: {
+    flexDirection: 'row',
+    alignItems: 'center',
     backgroundColor: '#1e293b',
     borderRadius: 12,
-    padding: 14,
+    padding: 12,
     marginBottom: 10,
     borderWidth: 1,
     borderColor: '#334155',
+    gap: 12,
   },
+  cardBody: { flex: 1 },
   cardHeader: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   cardName: { fontSize: 16, fontWeight: '700', color: '#f1f5f9', flex: 1 },
   roleBadge: {
@@ -519,8 +650,8 @@ const styles = StyleSheet.create({
     borderRadius: 6,
   },
   roleText: { color: '#94a3b8', fontSize: 11, fontWeight: '600' },
-  aliases: { color: '#60a5fa', fontSize: 12, marginTop: 4 },
-  bio: { color: '#94a3b8', fontSize: 13, marginTop: 6, lineHeight: 18 },
+  aliases: { color: '#60a5fa', fontSize: 12, marginTop: 2 },
+  bio: { color: '#94a3b8', fontSize: 13, marginTop: 4, lineHeight: 18 },
   empty: { color: '#64748b', textAlign: 'center', marginTop: 40 },
   overlay: {
     flex: 1,
@@ -534,7 +665,11 @@ const styles = StyleSheet.create({
     padding: 20,
     maxHeight: '85%',
   },
-  detailName: { fontSize: 20, fontWeight: '800', color: '#f8fafc', marginBottom: 8 },
+  detailHeader: { flexDirection: 'row', alignItems: 'center', marginBottom: 12 },
+  detailName: { fontSize: 20, fontWeight: '800', color: '#f8fafc' },
+  detailMeta: { color: '#94a3b8', fontSize: 13, marginTop: 2 },
+  detailSection: { color: '#cbd5e1', fontSize: 14, marginBottom: 6, lineHeight: 20 },
+  detailLabel: { fontWeight: '700', color: '#94a3b8' },
   detailBio: { color: '#cbd5e1', fontSize: 14, lineHeight: 20, marginBottom: 12 },
   detailActions: { flexDirection: 'row', gap: 8, marginBottom: 16 },
   detailBtn: {
@@ -581,4 +716,15 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#334155',
   },
+  hint: { color: '#64748b', fontSize: 12, marginBottom: 8 },
+  suggestChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 14,
+    backgroundColor: '#0f172a',
+    marginRight: 8,
+    borderWidth: 1,
+    borderColor: '#475569',
+  },
+  suggestText: { color: '#94a3b8', fontSize: 12 },
 });

@@ -1,10 +1,30 @@
-import * as Crypto from 'expo-crypto';
+import { generateId } from '../../core/id';
 import { getCurrentVault } from '../../core/db/vaultManager';
 import {
   Character,
   RelationshipType,
   CharacterRelationship,
+  CharacterGender,
 } from '../../shared/types/character';
+import * as FileSystem from 'expo-file-system/legacy';
+
+const AVATAR_DIR = `${FileSystem.documentDirectory}avatars/`;
+
+async function ensureAvatarDir() {
+  const info = await FileSystem.getInfoAsync(AVATAR_DIR);
+  if (!info.exists) {
+    await FileSystem.makeDirectoryAsync(AVATAR_DIR, { intermediates: true });
+  }
+}
+
+/** Copy ảnh từ cache/picker sang documentDirectory để bền vững */
+export async function persistAvatar(tempUri: string, characterId: string): Promise<string> {
+  await ensureAvatarDir();
+  const ext = tempUri.split('.').pop()?.toLowerCase() || 'jpg';
+  const dest = `${AVATAR_DIR}${characterId}.${ext}`;
+  await FileSystem.copyAsync({ from: tempUri, to: dest });
+  return dest;
+}
 
 export async function getCharactersByStory(storyId: string): Promise<Character[]> {
   const db = getCurrentVault();
@@ -23,28 +43,51 @@ export async function createCharacter(params: {
   storyId: string;
   name: string;
   aliases?: string[];
-  role?: string;
+  role?: string | null;
   worldId?: string | null;
   bio?: string;
-  details?: Record<string, any>;
+  gender?: CharacterGender;
+  ageText?: string;
+  appearance?: string;
+  personality?: string;
+  motivation?: string;
+  avatarUri?: string | null;
+  customFields?: Record<string, string>;
 }): Promise<Character> {
   const db = getCurrentVault();
-  const id = Crypto.randomUUID();
+  const id = generateId();
   const now = new Date().toISOString();
+
+  let finalAvatar: string | null = null;
+  if (params.avatarUri) {
+    try {
+      finalAvatar = await persistAvatar(params.avatarUri, id);
+    } catch {
+      finalAvatar = params.avatarUri; // fallback
+    }
+  }
 
   await db.runAsync(
     `INSERT INTO characters (
-      id, story_id, world_id, name, aliases_json, role, bio, details_json, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      id, story_id, world_id, name, aliases_json, role, bio, details_json,
+      gender, age_text, appearance, personality, motivation, avatar_uri,
+      graph_x, graph_y, custom_fields_json, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?)`,
     [
       id,
       params.storyId,
       params.worldId ?? null,
       params.name.trim(),
-      params.aliases ? JSON.stringify(params.aliases) : null,
+      params.aliases?.length ? JSON.stringify(params.aliases) : null,
       params.role || null,
       params.bio?.trim() || null,
-      params.details ? JSON.stringify(params.details) : null,
+      params.gender || 'unknown',
+      params.ageText?.trim() || null,
+      params.appearance?.trim() || null,
+      params.personality?.trim() || null,
+      params.motivation?.trim() || null,
+      finalAvatar,
+      params.customFields ? JSON.stringify(params.customFields) : null,
       now,
       now,
     ]
@@ -59,16 +102,34 @@ export async function updateCharacter(
   id: string,
   updates: Partial<{
     name: string;
-    aliases_json: string;
-    role: string;
+    aliases_json: string | null;
+    role: string | null;
     world_id: string | null;
-    bio: string;
-    details_json: string;
+    bio: string | null;
+    gender: CharacterGender;
+    age_text: string | null;
+    appearance: string | null;
+    personality: string | null;
+    motivation: string | null;
+    avatar_uri: string | null;
+    graph_x: number | null;
+    graph_y: number | null;
+    custom_fields_json: string | null;
   }>
 ): Promise<void> {
   const db = getCurrentVault();
   const fields: string[] = [];
   const values: any[] = [];
+
+  // Xử lý avatar riêng nếu có uri mới từ picker (temp)
+  if (updates.avatar_uri && updates.avatar_uri.startsWith('file://') === false && !updates.avatar_uri.includes('avatars/')) {
+    try {
+      const persisted = await persistAvatar(updates.avatar_uri, id);
+      updates.avatar_uri = persisted;
+    } catch {
+      // giữ nguyên
+    }
+  }
 
   Object.entries(updates).forEach(([key, value]) => {
     if (value !== undefined) {
@@ -89,9 +150,17 @@ export async function updateCharacter(
   );
 }
 
+/** Lưu vị trí node trên graph */
+export async function updateCharacterGraphPosition(
+  id: string,
+  x: number,
+  y: number
+): Promise<void> {
+  await updateCharacter(id, { graph_x: x, graph_y: y });
+}
+
 export async function deleteCharacter(id: string): Promise<void> {
   const db = getCurrentVault();
-  // Xóa quan hệ liên quan trước
   await db.runAsync(
     `DELETE FROM character_relationships WHERE from_character_id = ? OR to_character_id = ?`,
     [id, id]
@@ -104,7 +173,7 @@ export async function deleteCharacter(id: string): Promise<void> {
 export async function getRelationshipTypes(storyId: string): Promise<RelationshipType[]> {
   const db = getCurrentVault();
   return db.getAllAsync<RelationshipType>(
-    `SELECT * FROM relationship_types WHERE story_id = ? ORDER BY is_default DESC, label ASC`,
+    `SELECT * FROM relationship_types WHERE story_id = ? ORDER BY label ASC`,
     [storyId]
   );
 }
@@ -113,15 +182,23 @@ export async function createRelationshipType(params: {
   storyId: string;
   label: string;
   inverseLabel?: string | null;
+  color?: string | null;
 }): Promise<RelationshipType> {
   const db = getCurrentVault();
-  const id = Crypto.randomUUID();
+  const id = generateId();
   const now = new Date().toISOString();
 
   await db.runAsync(
-    `INSERT INTO relationship_types (id, story_id, label, inverse_label, is_default, created_at)
-     VALUES (?, ?, ?, ?, 0, ?)`,
-    [id, params.storyId, params.label.trim(), params.inverseLabel?.trim() || null, now]
+    `INSERT INTO relationship_types (id, story_id, label, inverse_label, is_default, color, created_at)
+     VALUES (?, ?, ?, ?, 0, ?, ?)`,
+    [
+      id,
+      params.storyId,
+      params.label.trim(),
+      params.inverseLabel?.trim() || null,
+      params.color || null,
+      now,
+    ]
   );
 
   const rt = await db.getFirstAsync<RelationshipType>(
@@ -132,17 +209,37 @@ export async function createRelationshipType(params: {
   return rt;
 }
 
+export async function updateRelationshipType(
+  id: string,
+  updates: Partial<{ label: string; inverse_label: string | null; color: string | null }>
+): Promise<void> {
+  const db = getCurrentVault();
+  const fields: string[] = [];
+  const values: any[] = [];
+
+  Object.entries(updates).forEach(([key, value]) => {
+    if (value !== undefined) {
+      fields.push(`${key} = ?`);
+      values.push(value);
+    }
+  });
+  if (fields.length === 0) return;
+  values.push(id);
+  await db.runAsync(
+    `UPDATE relationship_types SET ${fields.join(', ')} WHERE id = ?`,
+    values
+  );
+}
+
 export async function deleteRelationshipType(id: string): Promise<void> {
   const db = getCurrentVault();
   await db.runAsync('DELETE FROM character_relationships WHERE relationship_type_id = ?', [id]);
   await db.runAsync('DELETE FROM relationship_types WHERE id = ?', [id]);
 }
 
-// ==================== Character Relationships ====================
+// ==================== Relationships ====================
 
-export async function getRelationshipsByStory(
-  storyId: string
-): Promise<CharacterRelationship[]> {
+export async function getRelationshipsByStory(storyId: string): Promise<CharacterRelationship[]> {
   const db = getCurrentVault();
   return db.getAllAsync<CharacterRelationship>(
     `SELECT * FROM character_relationships WHERE story_id = ?`,
@@ -161,9 +258,6 @@ export async function getRelationshipsOfCharacter(
   );
 }
 
-/**
- * Thêm quan hệ. Nếu isBidirectional = true thì tạo bản ghi ngược trong cùng transaction.
- */
 export async function addRelationship(params: {
   storyId: string;
   fromCharacterId: string;
@@ -177,19 +271,11 @@ export async function addRelationship(params: {
   }
 
   const db = getCurrentVault();
-  const pairGroupId = params.isBidirectional ? Crypto.randomUUID() : null;
+  const pairGroupId = params.isBidirectional ? generateId() : null;
   const now = new Date().toISOString();
 
-  // Lấy inverse_label
-  const relType = await db.getFirstAsync<RelationshipType>(
-    'SELECT * FROM relationship_types WHERE id = ?',
-    [params.relationshipTypeId]
-  );
-  if (!relType) throw new Error('Loại quan hệ không tồn tại');
-
   await db.withTransactionAsync(async () => {
-    // Bản ghi chiều xuôi
-    const id1 = Crypto.randomUUID();
+    const id1 = generateId();
     await db.runAsync(
       `INSERT INTO character_relationships (
         id, story_id, from_character_id, to_character_id, relationship_type_id,
@@ -209,9 +295,8 @@ export async function addRelationship(params: {
       ]
     );
 
-    // Bản ghi chiều ngược (nếu bật)
     if (params.isBidirectional) {
-      const id2 = Crypto.randomUUID();
+      const id2 = generateId();
       await db.runAsync(
         `INSERT INTO character_relationships (
           id, story_id, from_character_id, to_character_id, relationship_type_id,
@@ -222,7 +307,7 @@ export async function addRelationship(params: {
           params.storyId,
           params.toCharacterId,
           params.fromCharacterId,
-          params.relationshipTypeId, // dùng cùng type, label hiển thị sẽ lấy inverse nếu có
+          params.relationshipTypeId,
           pairGroupId,
           params.note?.trim() || null,
           now,
@@ -233,9 +318,6 @@ export async function addRelationship(params: {
   });
 }
 
-/**
- * Xóa quan hệ. Nếu có pair_group_id thì xóa cả cặp 2 chiều.
- */
 export async function removeRelationship(id: string): Promise<void> {
   const db = getCurrentVault();
   const rel = await db.getFirstAsync<CharacterRelationship>(
