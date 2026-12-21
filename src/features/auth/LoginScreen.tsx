@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import {
   View,
   Text,
@@ -21,12 +21,18 @@ export default function LoginScreen() {
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const passwordRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
   const handleLogin = async () => {
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !password) {
+      setError('Vui lòng nhập đầy đủ email và mật khẩu');
+      return;
+    }
     setError('');
     setLoading(true);
     try {
-      const result = await login({ email, password });
+      const result = await login({ email: trimmedEmail, password });
       if (!result.success) {
         setError(result.error ?? 'Đăng nhập thất bại');
       }
@@ -44,8 +50,10 @@ export default function LoginScreen() {
     >
       <KeyboardSafeForm
         contentContainerStyle={styles.scroll}
-        extraBottomSpace={32}
+        extraBottomSpace={24}
         autoScrollOnShow={false}
+        includeSafeAreaBottom
+        addAndroidKeyboardPadding={Platform.OS === 'android'}
       >
         <View style={styles.header}>
           <Text style={styles.logo}>NovelVault</Text>
@@ -63,10 +71,13 @@ export default function LoginScreen() {
             autoCapitalize="none"
             keyboardType="email-address"
             autoComplete="email"
+            returnKeyType="next"
+            onSubmitEditing={() => passwordRef.current?.focus()}
           />
 
           <Text style={styles.label}>Mật khẩu</Text>
           <TextInput
+            ref={passwordRef}
             style={styles.input}
             placeholder="••••••••"
             placeholderTextColor="#64748b"
@@ -74,6 +85,8 @@ export default function LoginScreen() {
             onChangeText={setPassword}
             secureTextEntry
             autoComplete="password"
+            returnKeyType="done"
+            onSubmitEditing={handleLogin}
           />
 
           {error ? <Text style={styles.error}>{error}</Text> : null}
@@ -105,39 +118,13 @@ export default function LoginScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#0f172a',
-  },
-  scroll: {
-    flexGrow: 1,
-    justifyContent: 'center',
-    padding: 24,
-  },
-  header: {
-    alignItems: 'center',
-    marginBottom: 40,
-  },
-  logo: {
-    fontSize: 36,
-    fontWeight: '800',
-    color: '#f8fafc',
-    letterSpacing: 1,
-  },
-  subtitle: {
-    fontSize: 15,
-    color: '#94a3b8',
-    marginTop: 8,
-  },
-  form: {
-    width: '100%',
-  },
-  label: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#cbd5e1',
-    marginBottom: 8,
-  },
+  container: { flex: 1, backgroundColor: '#0f172a' },
+  scroll: { flexGrow: 1, justifyContent: 'center', padding: 24 },
+  header: { alignItems: 'center', marginBottom: 40 },
+  logo: { fontSize: 36, fontWeight: '800', color: '#f8fafc', letterSpacing: 1 },
+  subtitle: { fontSize: 15, color: '#94a3b8', marginTop: 8 },
+  form: { width: '100%' },
+  label: { fontSize: 14, fontWeight: '600', color: '#cbd5e1', marginBottom: 8 },
   input: {
     backgroundColor: '#1e293b',
     borderRadius: 12,
@@ -149,11 +136,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#334155',
   },
-  error: {
-    color: '#f87171',
-    fontSize: 14,
-    marginBottom: 12,
-  },
+  error: { color: '#f87171', fontSize: 14, marginBottom: 12 },
   button: {
     backgroundColor: '#3b82f6',
     borderRadius: 12,
@@ -161,26 +144,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginTop: 8,
   },
-  buttonDisabled: {
-    opacity: 0.7,
-  },
-  buttonText: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: '700',
-  },
-  footer: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    marginTop: 24,
-  },
-  footerText: {
-    color: '#94a3b8',
-    fontSize: 14,
-  },
-  link: {
-    color: '#60a5fa',
-    fontSize: 14,
-    fontWeight: '600',
-  },
+  buttonDisabled: { opacity: 0.7 },
+  buttonText: { color: '#fff', fontSize: 16, fontWeight: '700' },
+  footer: { flexDirection: 'row', justifyContent: 'center', marginTop: 24 },
+  footerText: { color: '#94a3b8', fontSize: 14 },
+  link: { color: '#60a5fa', fontSize: 14, fontWeight: '600' },
 });

@@ -9,7 +9,7 @@ import {
   ScrollView,
   Alert,
   Switch,
-  Keyboard,
+  KeyboardAvoidingView,
   Platform,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -83,32 +83,13 @@ export default function CharacterFormModal({
   const [motivation, setMotivation] = useState('');
   const [avatarUri, setAvatarUri] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [keyboardHeight, setKeyboardHeight] = useState(0);
 
-  // Quan hệ tạm khi tạo mới
   const [pendingRelations, setPendingRelations] = useState<PendingRelation[]>([]);
   const [showAddRel, setShowAddRel] = useState(false);
   const [relToId, setRelToId] = useState<string | null>(null);
   const [relTypeId, setRelTypeId] = useState<string | null>(null);
   const [relBidirectional, setRelBidirectional] = useState(true);
   const [relNote, setRelNote] = useState('');
-
-  useEffect(() => {
-    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
-    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
-
-    const showSub = Keyboard.addListener(showEvent, (e) => {
-      setKeyboardHeight(e.endCoordinates?.height ?? 0);
-    });
-    const hideSub = Keyboard.addListener(hideEvent, () => {
-      setKeyboardHeight(0);
-    });
-
-    return () => {
-      showSub.remove();
-      hideSub.remove();
-    };
-  }, []);
 
   useEffect(() => {
     if (character) {
@@ -180,11 +161,16 @@ export default function CharacterFormModal({
   };
 
   const handleCreateTypeQuick = async (label: string, inverse?: string) => {
-    const rt = await onCreateType(label, inverse);
-    setRelTypeId(rt.id);
+    try {
+      const rt = await onCreateType(label, inverse);
+      setRelTypeId(rt.id);
+    } catch (e: any) {
+      Alert.alert('Lỗi', e?.message || 'Không thể tạo loại quan hệ');
+    }
   };
 
   const handleSave = async () => {
+    if (loading) return;
     if (!name.trim()) {
       Alert.alert('Lỗi', 'Tên nhân vật không được để trống');
       return;
@@ -211,7 +197,7 @@ export default function CharacterFormModal({
       });
       onClose();
     } catch (e: any) {
-      Alert.alert('Lỗi', e.message || 'Không thể lưu');
+      Alert.alert('Lỗi', e?.message || 'Không thể lưu');
     } finally {
       setLoading(false);
     }
@@ -228,20 +214,31 @@ export default function CharacterFormModal({
   ];
 
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-      <View
-        style={[
-          styles.overlay,
-          { paddingBottom: keyboardHeight > 0 ? keyboardHeight : 0 },
-        ]}
+    <Modal
+      visible={visible}
+      animationType="slide"
+      transparent
+      onRequestClose={onClose}
+    >
+      <KeyboardAvoidingView
+        style={[styles.overlay, { paddingTop: insets.top + 24 }]}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
-        <View style={[styles.modal, { paddingBottom: Math.max(insets.bottom, 16) }]}>
-          <KeyboardSafeForm extraBottomSpace={36} autoScrollOnShow={false}>
+        <View
+          style={[
+            styles.modal,
+            { paddingBottom: Math.max(insets.bottom, 16) },
+          ]}
+        >
+          <KeyboardSafeForm
+            manageKeyboardInset={false}
+            extraBottomSpace={24}
+            autoScrollOnShow={false}
+          >
             <Text style={styles.title}>
               {character ? 'Sửa nhân vật' : 'Thêm nhân vật mới'}
             </Text>
 
-            {/* Avatar */}
             <TouchableOpacity style={styles.avatarWrap} onPress={pickAvatar}>
               <CharacterAvatar
                 name={name || '?'}
@@ -372,7 +369,6 @@ export default function CharacterFormModal({
               multiline
             />
 
-            {/* Quan hệ ngay khi tạo */}
             {!character && otherCharacters.length > 0 && (
               <View style={styles.relSection}>
                 <Text style={styles.label}>Thiết lập quan hệ (tùy chọn)</Text>
@@ -414,10 +410,13 @@ export default function CharacterFormModal({
             </View>
           </KeyboardSafeForm>
 
-          {/* Sub-modal thêm quan hệ */}
           {showAddRel && (
             <View style={styles.subModal}>
-              <KeyboardSafeForm extraBottomSpace={36} autoScrollOnShow={false}>
+              <KeyboardSafeForm
+                manageKeyboardInset={false}
+                extraBottomSpace={24}
+                autoScrollOnShow={false}
+              >
                 <Text style={styles.subTitle}>Thêm quan hệ</Text>
 
                 <Text style={styles.label}>Đối tượng</Text>
@@ -450,7 +449,6 @@ export default function CharacterFormModal({
                   ))}
                 </ScrollView>
 
-                {/* Gợi ý nhanh trung tính */}
                 <Text style={styles.hint}>Gợi ý nhanh (chạm để tạo):</Text>
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
                   {SUGGESTED_RELATIONSHIP_TYPES.map((s) => (
@@ -496,7 +494,7 @@ export default function CharacterFormModal({
             </View>
           )}
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -508,11 +506,11 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   modal: {
+    flexShrink: 1,
     backgroundColor: '#1e293b',
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     padding: 20,
-    maxHeight: '92%',
   },
   title: { fontSize: 18, fontWeight: '700', color: '#f8fafc', marginBottom: 12 },
   avatarWrap: { alignItems: 'center', marginBottom: 16 },

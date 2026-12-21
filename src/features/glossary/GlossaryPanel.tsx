@@ -1,12 +1,25 @@
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback } from 'react';
 import {
-  View, Text, TouchableOpacity, StyleSheet, FlatList, TextInput, Modal, Alert, ScrollView, Keyboard, Platform,
+  View,
+  Text,
+  TouchableOpacity,
+  StyleSheet,
+  FlatList,
+  TextInput,
+  Modal,
+  Alert,
+  ScrollView,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  getGlossaryEntries, createGlossaryEntry, deleteGlossaryEntry,
-  GlossaryEntry, GlossaryCategory,
+  getGlossaryEntries,
+  createGlossaryEntry,
+  deleteGlossaryEntry,
+  GlossaryEntry,
+  GlossaryCategory,
 } from './glossaryService';
 import { useTheme } from '../../core/theme/ThemeContext';
 import { KeyboardSafeForm } from '../../core/ui/KeyboardSafeForm';
@@ -26,30 +39,47 @@ export default function GlossaryPanel({ storyId }: { storyId: string }) {
   const [term, setTerm] = useState('');
   const [definition, setDefinition] = useState('');
   const [category, setCategory] = useState<GlossaryCategory>('term');
-  const [keyboardHeight, setKeyboardHeight] = useState(0);
-
-  useEffect(() => {
-    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
-    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
-    const showSub = Keyboard.addListener(showEvent, (e) => setKeyboardHeight(e.endCoordinates?.height ?? 0));
-    const hideSub = Keyboard.addListener(hideEvent, () => setKeyboardHeight(0));
-    return () => { showSub.remove(); hideSub.remove(); };
-  }, []);
+  const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
     setItems(await getGlossaryEntries(storyId));
   }, [storyId]);
 
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+  useFocusEffect(
+    useCallback(() => {
+      load();
+    }, [load])
+  );
 
-  const handleCreate = async () => {
-    if (!term.trim()) return;
-    await createGlossaryEntry({ storyId, term, definition, category });
+  const closeModal = () => {
     setVisible(false);
     setTerm('');
     setDefinition('');
     setCategory('term');
-    load();
+  };
+
+  const handleCreate = async () => {
+    if (saving) return;
+    const trimmedTerm = term.trim();
+    if (!trimmedTerm) {
+      Alert.alert('Lỗi', 'Vui lòng nhập tên hoặc thuật ngữ');
+      return;
+    }
+    setSaving(true);
+    try {
+      await createGlossaryEntry({
+        storyId,
+        term: trimmedTerm,
+        definition: definition.trim(),
+        category,
+      });
+      closeModal();
+      await load();
+    } catch (e: any) {
+      Alert.alert('Lỗi', e?.message || 'Không thể lưu mục');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const catLabel = (c: string | null) =>
@@ -59,7 +89,10 @@ export default function GlossaryPanel({ storyId }: { storyId: string }) {
     <View style={{ flex: 1 }}>
       <View style={styles.toolbar}>
         <Text style={[styles.title, { color: colors.text }]}>Thuật ngữ / Lore</Text>
-        <TouchableOpacity style={[styles.addBtn, { backgroundColor: colors.primary }]} onPress={() => setVisible(true)}>
+        <TouchableOpacity
+          style={[styles.addBtn, { backgroundColor: colors.primary }]}
+          onPress={() => setVisible(true)}
+        >
           <Text style={styles.addText}>+ Thêm</Text>
         </TouchableOpacity>
       </View>
@@ -67,6 +100,7 @@ export default function GlossaryPanel({ storyId }: { storyId: string }) {
       <FlatList
         data={items}
         keyExtractor={(i) => i.id}
+        contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) + 16 }}
         ListEmptyComponent={
           <Text style={{ color: colors.textMuted, textAlign: 'center', marginTop: 40 }}>
             Chưa có mục nào
@@ -78,14 +112,23 @@ export default function GlossaryPanel({ storyId }: { storyId: string }) {
             onLongPress={() => {
               Alert.alert('Xóa', item.term, [
                 { text: 'Hủy', style: 'cancel' },
-                { text: 'Xóa', style: 'destructive', onPress: async () => { await deleteGlossaryEntry(item.id); load(); } },
+                {
+                  text: 'Xóa',
+                  style: 'destructive',
+                  onPress: async () => {
+                    await deleteGlossaryEntry(item.id);
+                    await load();
+                  },
+                },
               ]);
             }}
           >
             <View style={styles.cardHeader}>
               <Text style={[styles.cardTitle, { color: colors.text }]}>{item.term}</Text>
               <View style={[styles.badge, { backgroundColor: colors.border }]}>
-                <Text style={{ color: colors.textSecondary, fontSize: 11 }}>{catLabel(item.category)}</Text>
+                <Text style={{ color: colors.textSecondary, fontSize: 11 }}>
+                  {catLabel(item.category)}
+                </Text>
               </View>
             </View>
             {item.definition ? (
@@ -97,37 +140,82 @@ export default function GlossaryPanel({ storyId }: { storyId: string }) {
         )}
       />
 
-      <Modal visible={visible} transparent animationType="slide" onRequestClose={() => setVisible(false)}>
-        <View style={[styles.overlay, { paddingBottom: Platform.OS === 'android' ? keyboardHeight : 0 }]}>
-          <View style={[styles.modal, { backgroundColor: colors.card, paddingBottom: Math.max(insets.bottom, 16) + 8 }]}>
-            <KeyboardSafeForm extraBottomSpace={20} autoScrollOnShow={false}>
+      <Modal
+        visible={visible}
+        transparent
+        animationType="slide"
+        onRequestClose={closeModal}
+      >
+        <KeyboardAvoidingView
+          style={[styles.overlay, { paddingTop: insets.top + 24 }]}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <View
+            style={[
+              styles.modal,
+              {
+                backgroundColor: colors.card,
+                paddingBottom: Math.max(insets.bottom, 16) + 8,
+              },
+            ]}
+          >
+            <KeyboardSafeForm
+              manageKeyboardInset={false}
+              extraBottomSpace={12}
+              autoScrollOnShow={false}
+            >
               <Text style={[styles.modalTitle, { color: colors.text }]}>Thêm mục</Text>
               <TextInput
-                style={[styles.input, { backgroundColor: colors.background, color: colors.text, borderColor: colors.border }]}
+                style={[
+                  styles.input,
+                  { backgroundColor: colors.background, color: colors.text, borderColor: colors.border },
+                ]}
                 placeholder="Tên / Thuật ngữ"
                 placeholderTextColor={colors.textMuted}
                 value={term}
                 onChangeText={setTerm}
+                autoFocus
               />
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+                style={{ marginBottom: 12 }}
+              >
                 {CATEGORIES.map((c) => (
                   <TouchableOpacity
                     key={c.value}
                     style={[
                       styles.chip,
                       { borderColor: colors.border, backgroundColor: colors.background },
-                      category === c.value && { backgroundColor: colors.primary, borderColor: colors.primary },
+                      category === c.value && {
+                        backgroundColor: colors.primary,
+                        borderColor: colors.primary,
+                      },
                     ]}
                     onPress={() => setCategory(c.value)}
                   >
-                    <Text style={{ color: category === c.value ? '#fff' : colors.textSecondary, fontSize: 13 }}>
+                    <Text
+                      style={{
+                        color: category === c.value ? '#fff' : colors.textSecondary,
+                        fontSize: 13,
+                      }}
+                    >
                       {c.label}
                     </Text>
                   </TouchableOpacity>
                 ))}
               </ScrollView>
               <TextInput
-                style={[styles.input, { backgroundColor: colors.background, color: colors.text, borderColor: colors.border, minHeight: 90 }]}
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: colors.background,
+                    color: colors.text,
+                    borderColor: colors.border,
+                    minHeight: 90,
+                  },
+                ]}
                 placeholder="Định nghĩa / Mô tả"
                 placeholderTextColor={colors.textMuted}
                 value={definition}
@@ -136,16 +224,30 @@ export default function GlossaryPanel({ storyId }: { storyId: string }) {
                 textAlignVertical="top"
               />
               <View style={{ flexDirection: 'row', gap: 12 }}>
-                <TouchableOpacity style={[styles.btn, { backgroundColor: colors.border }]} onPress={() => setVisible(false)}>
+                <TouchableOpacity
+                  style={[styles.btn, { backgroundColor: colors.border }]}
+                  onPress={closeModal}
+                  disabled={saving}
+                >
                   <Text style={{ color: colors.text }}>Hủy</Text>
                 </TouchableOpacity>
-                <TouchableOpacity style={[styles.btn, { backgroundColor: colors.primary }]} onPress={handleCreate}>
-                  <Text style={{ color: '#fff', fontWeight: '700' }}>Lưu</Text>
+                <TouchableOpacity
+                  style={[
+                    styles.btn,
+                    { backgroundColor: colors.primary },
+                    saving && { opacity: 0.7 },
+                  ]}
+                  onPress={handleCreate}
+                  disabled={saving}
+                >
+                  <Text style={{ color: '#fff', fontWeight: '700' }}>
+                    {saving ? 'Đang lưu...' : 'Lưu'}
+                  </Text>
                 </TouchableOpacity>
               </View>
             </KeyboardSafeForm>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   );
@@ -161,7 +263,13 @@ const styles = StyleSheet.create({
   cardTitle: { fontSize: 15, fontWeight: '700', flex: 1 },
   badge: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6 },
   overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
-  modal: { borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingHorizontal: 20, paddingTop: 20, maxHeight: '88%' },
+  modal: {
+    flexShrink: 1,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    paddingHorizontal: 20,
+    paddingTop: 20,
+  },
   modalTitle: { fontSize: 18, fontWeight: '700', marginBottom: 16 },
   input: { borderRadius: 10, padding: 12, marginBottom: 12, borderWidth: 1 },
   chip: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 16, marginRight: 8, borderWidth: 1 },

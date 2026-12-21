@@ -8,9 +8,11 @@ import {
   FlatList,
   Modal,
   Alert,
-  ScrollView,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { useFocusEffect } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   getWorldsByStory,
   createWorld,
@@ -19,12 +21,14 @@ import {
   parseWorldDetails,
 } from './worldService';
 import { World, WorldDetails } from '../../shared/types/story';
+import { KeyboardSafeForm } from '../../core/ui/KeyboardSafeForm';
 
 interface Props {
   storyId: string;
 }
 
 export default function WorldsPanel({ storyId }: Props) {
+  const insets = useSafeAreaInsets();
   const [worlds, setWorlds] = useState<World[]>([]);
   const [modalVisible, setModalVisible] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -35,6 +39,7 @@ export default function WorldsPanel({ storyId }: Props) {
   const [factions, setFactions] = useState('');
   const [locations, setLocations] = useState('');
   const [notes, setNotes] = useState('');
+  const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
     const list = await getWorldsByStory(storyId);
@@ -73,7 +78,9 @@ export default function WorldsPanel({ storyId }: Props) {
   };
 
   const handleSave = async () => {
-    if (!name.trim()) {
+    if (saving) return;
+    const trimmedName = name.trim();
+    if (!trimmedName) {
       Alert.alert('Lỗi', 'Tên thế giới không được để trống');
       return;
     }
@@ -86,23 +93,30 @@ export default function WorldsPanel({ storyId }: Props) {
       notes: notes.trim() || undefined,
     };
 
-    if (editingId) {
-      await updateWorld(editingId, {
-        name: name.trim(),
-        description: description.trim(),
-        details_json: JSON.stringify(details),
-      });
-    } else {
-      await createWorld({
-        storyId,
-        name: name.trim(),
-        description: description.trim() || undefined,
-        details,
-      });
-    }
+    setSaving(true);
+    try {
+      if (editingId) {
+        await updateWorld(editingId, {
+          name: trimmedName,
+          description: description.trim(),
+          details_json: JSON.stringify(details),
+        });
+      } else {
+        await createWorld({
+          storyId,
+          name: trimmedName,
+          description: description.trim() || undefined,
+          details,
+        });
+      }
 
-    setModalVisible(false);
-    await load();
+      setModalVisible(false);
+      await load();
+    } catch (e: any) {
+      Alert.alert('Lỗi', e?.message || 'Không thể lưu thế giới');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleDelete = (id: string) => {
@@ -155,7 +169,7 @@ export default function WorldsPanel({ storyId }: Props) {
         data={worlds}
         keyExtractor={(i) => i.id}
         renderItem={renderItem}
-        contentContainerStyle={{ paddingBottom: 40 }}
+        contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) + 24 }}
         ListEmptyComponent={
           <Text style={styles.empty}>
             Chưa có thế giới nào. Bấm “+ Thêm thế giới” để bắt đầu xây dựng.
@@ -163,10 +177,27 @@ export default function WorldsPanel({ storyId }: Props) {
         }
       />
 
-      <Modal visible={modalVisible} animationType="slide" transparent>
-        <View style={styles.modalOverlay}>
-          <View style={styles.modal}>
-            <ScrollView keyboardShouldPersistTaps="handled">
+      <Modal
+        visible={modalVisible}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setModalVisible(false)}
+      >
+        <KeyboardAvoidingView
+          style={[styles.modalOverlay, { paddingTop: insets.top + 24 }]}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <View
+            style={[
+              styles.modal,
+              { paddingBottom: Math.max(insets.bottom, 16) + 8 },
+            ]}
+          >
+            <KeyboardSafeForm
+              manageKeyboardInset={false}
+              extraBottomSpace={16}
+              autoScrollOnShow={false}
+            >
               <Text style={styles.modalTitle}>
                 {editingId ? 'Sửa thế giới' : 'Thêm thế giới mới'}
               </Text>
@@ -174,7 +205,7 @@ export default function WorldsPanel({ storyId }: Props) {
               <Text style={styles.label}>Tên thế giới *</Text>
               <TextInput
                 style={styles.input}
-                placeholder="Ví dụ: Đại Lục Đấu Khí"
+                placeholder="Ví dụ: Huyền Thiên Giới"
                 placeholderTextColor="#64748b"
                 value={name}
                 onChangeText={setName}
@@ -188,16 +219,18 @@ export default function WorldsPanel({ storyId }: Props) {
                 value={description}
                 onChangeText={setDescription}
                 multiline
+                textAlignVertical="top"
               />
 
               <Text style={styles.label}>Hệ thống cảnh giới / Sức mạnh</Text>
               <TextInput
                 style={[styles.input, styles.textArea]}
-                placeholder="Ví dụ: Đấu Giả → Đấu Sư → ... → Đấu Đế"
+                placeholder="Ví dụ: Luyện Khí → Trúc Cơ → Kim丹 → ..."
                 placeholderTextColor="#64748b"
                 value={powerSystem}
                 onChangeText={setPowerSystem}
                 multiline
+                textAlignVertical="top"
               />
 
               <Text style={styles.label}>Quy tắc thế giới</Text>
@@ -208,6 +241,7 @@ export default function WorldsPanel({ storyId }: Props) {
                 value={rules}
                 onChangeText={setRules}
                 multiline
+                textAlignVertical="top"
               />
 
               <Text style={styles.label}>Thế lực</Text>
@@ -218,6 +252,7 @@ export default function WorldsPanel({ storyId }: Props) {
                 value={factions}
                 onChangeText={setFactions}
                 multiline
+                textAlignVertical="top"
               />
 
               <Text style={styles.label}>Địa danh quan trọng</Text>
@@ -228,6 +263,7 @@ export default function WorldsPanel({ storyId }: Props) {
                 value={locations}
                 onChangeText={setLocations}
                 multiline
+                textAlignVertical="top"
               />
 
               <Text style={styles.label}>Ghi chú thêm</Text>
@@ -238,22 +274,28 @@ export default function WorldsPanel({ storyId }: Props) {
                 value={notes}
                 onChangeText={setNotes}
                 multiline
+                textAlignVertical="top"
               />
 
               <View style={styles.modalActions}>
                 <TouchableOpacity
                   style={styles.cancelBtn}
                   onPress={() => setModalVisible(false)}
+                  disabled={saving}
                 >
                   <Text style={styles.cancelText}>Hủy</Text>
                 </TouchableOpacity>
-                <TouchableOpacity style={styles.saveBtn} onPress={handleSave}>
-                  <Text style={styles.saveText}>Lưu</Text>
+                <TouchableOpacity
+                  style={[styles.saveBtn, saving && { opacity: 0.7 }]}
+                  onPress={handleSave}
+                  disabled={saving}
+                >
+                  <Text style={styles.saveText}>{saving ? 'Đang lưu...' : 'Lưu'}</Text>
                 </TouchableOpacity>
               </View>
-            </ScrollView>
+            </KeyboardSafeForm>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   );
@@ -293,11 +335,12 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   modal: {
+    flexShrink: 1,
     backgroundColor: '#1e293b',
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
-    padding: 20,
-    maxHeight: '90%',
+    paddingHorizontal: 20,
+    paddingTop: 20,
   },
   modalTitle: { fontSize: 18, fontWeight: '700', color: '#f8fafc', marginBottom: 16 },
   label: { fontSize: 13, fontWeight: '600', color: '#94a3b8', marginBottom: 6 },
@@ -313,7 +356,7 @@ const styles = StyleSheet.create({
     borderColor: '#334155',
   },
   textArea: { minHeight: 70, textAlignVertical: 'top' },
-  modalActions: { flexDirection: 'row', gap: 12, marginTop: 8, marginBottom: 20 },
+  modalActions: { flexDirection: 'row', gap: 12, marginTop: 8, marginBottom: 12 },
   cancelBtn: {
     flex: 1,
     backgroundColor: '#334155',

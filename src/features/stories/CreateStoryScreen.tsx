@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import {
   View,
   Text,
@@ -31,8 +31,12 @@ export default function CreateStoryScreen() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
+  const descRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+
   const handleCreate = async () => {
-    if (!title.trim()) {
+    if (loading) return;
+    const trimmedTitle = title.trim();
+    if (!trimmedTitle) {
       setError('Vui lòng nhập tên truyện');
       return;
     }
@@ -41,8 +45,8 @@ export default function CreateStoryScreen() {
     setError('');
     try {
       const story = await createStory({
-        title,
-        description,
+        title: trimmedTitle,
+        description: description.trim(),
         genre: genre || undefined,
         status,
         coverUri,
@@ -63,7 +67,7 @@ export default function CreateStoryScreen() {
       <CoverEditor
         initialUri={coverUri}
         initialConfig={coverConfig ?? undefined}
-        title={title}
+        title={title.trim() || 'Tác phẩm mới'}
         authorName={session?.displayName || 'Tác giả'}
         onSave={(uri, config) => {
           setCoverUri(uri);
@@ -79,12 +83,13 @@ export default function CreateStoryScreen() {
     <KeyboardSafeForm
       style={styles.container}
       contentContainerStyle={[styles.content, { paddingTop: insets.top + 20 }]}
-      extraBottomSpace={36}
+      extraBottomSpace={28}
       autoScrollOnShow={false}
+      includeSafeAreaBottom
+      addAndroidKeyboardPadding={false}
     >
       <Text style={styles.header}>Tạo quyển sách mới</Text>
 
-      {/* Cover preview */}
       <TouchableOpacity
         style={styles.coverPreview}
         onPress={() => setShowCoverEditor(true)}
@@ -103,15 +108,18 @@ export default function CreateStoryScreen() {
       <Text style={styles.label}>Tên truyện *</Text>
       <TextInput
         style={styles.input}
-        placeholder="Ví dụ: Đấu Phá Thương Khung"
+        placeholder="Ví dụ: Huyền Đao Tôn Trùng Sinh Rồi!!"
         placeholderTextColor="#64748b"
         value={title}
         onChangeText={setTitle}
         maxLength={120}
+        returnKeyType="next"
+        onSubmitEditing={() => descRef.current?.focus()}
       />
 
       <Text style={styles.label}>Mô tả / Tóm tắt</Text>
       <TextInput
+        ref={descRef}
         style={[styles.input, styles.textArea]}
         placeholder="Tóm tắt ngắn về cốt truyện..."
         placeholderTextColor="#64748b"
@@ -123,7 +131,12 @@ export default function CreateStoryScreen() {
       />
 
       <Text style={styles.label}>Thể loại</Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        style={styles.chipRow}
+      >
         {GENRES.map((g) => (
           <TouchableOpacity
             key={g}
@@ -164,7 +177,11 @@ export default function CreateStoryScreen() {
         )}
       </TouchableOpacity>
 
-      <TouchableOpacity style={styles.cancelBtn} onPress={() => router.back()}>
+      <TouchableOpacity
+        style={styles.cancelBtn}
+        onPress={() => router.back()}
+        disabled={loading}
+      >
         <Text style={styles.cancelText}>Hủy</Text>
       </TouchableOpacity>
     </KeyboardSafeForm>
@@ -173,7 +190,7 @@ export default function CreateStoryScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#0f172a' },
-  content: { padding: 20, paddingBottom: 40 },
+  content: { padding: 20 },
   header: {
     fontSize: 26,
     fontWeight: '800',
@@ -199,12 +216,7 @@ const styles = StyleSheet.create({
   },
   coverPlaceholderText: { color: '#94a3b8', fontSize: 14, fontWeight: '600' },
   coverHint: { color: '#64748b', fontSize: 11, marginTop: 4 },
-  label: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#cbd5e1',
-    marginBottom: 8,
-  },
+  label: { fontSize: 14, fontWeight: '600', color: '#cbd5e1', marginBottom: 8 },
   input: {
     backgroundColor: '#1e293b',
     borderRadius: 12,

@@ -1,11 +1,25 @@
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback } from 'react';
 import {
-  View, Text, TouchableOpacity, StyleSheet, FlatList, TextInput, Modal, Alert, Switch, Keyboard, Platform,
+  View,
+  Text,
+  TouchableOpacity,
+  StyleSheet,
+  FlatList,
+  TextInput,
+  Modal,
+  Alert,
+  Switch,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  getNotes, createNote, deleteNote, toggleNoteDone, Note,
+  getNotes,
+  createNote,
+  deleteNote,
+  toggleNoteDone,
+  Note,
 } from './noteService';
 import { useTheme } from '../../core/theme/ThemeContext';
 import { KeyboardSafeForm } from '../../core/ui/KeyboardSafeForm';
@@ -18,37 +32,58 @@ export default function NotesPanel({ storyId }: { storyId: string }) {
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
   const [isTodo, setIsTodo] = useState(false);
-  const [keyboardHeight, setKeyboardHeight] = useState(0);
-
-  useEffect(() => {
-    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
-    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
-    const showSub = Keyboard.addListener(showEvent, (e) => setKeyboardHeight(e.endCoordinates?.height ?? 0));
-    const hideSub = Keyboard.addListener(hideEvent, () => setKeyboardHeight(0));
-    return () => { showSub.remove(); hideSub.remove(); };
-  }, []);
+  const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
     setItems(await getNotes(storyId));
   }, [storyId]);
 
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+  useFocusEffect(
+    useCallback(() => {
+      load();
+    }, [load])
+  );
 
-  const handleCreate = async () => {
-    if (!content.trim()) return;
-    await createNote({ storyId, title, content, isTodo });
+  const closeModal = () => {
     setVisible(false);
     setTitle('');
     setContent('');
     setIsTodo(false);
-    load();
+  };
+
+  const handleCreate = async () => {
+    if (saving) return;
+    const trimmedContent = content.trim();
+    if (!trimmedContent) {
+      Alert.alert('Lỗi', 'Vui lòng nhập nội dung ghi chú');
+      return;
+    }
+
+    setSaving(true);
+    try {
+      await createNote({
+        storyId,
+        title: title.trim(),
+        content: trimmedContent,
+        isTodo,
+      });
+      closeModal();
+      await load();
+    } catch (e: any) {
+      Alert.alert('Lỗi', e?.message || 'Không thể lưu ghi chú');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
     <View style={{ flex: 1 }}>
       <View style={styles.toolbar}>
         <Text style={[styles.title, { color: colors.text }]}>Ghi chú & Việc cần làm</Text>
-        <TouchableOpacity style={[styles.addBtn, { backgroundColor: colors.primary }]} onPress={() => setVisible(true)}>
+        <TouchableOpacity
+          style={[styles.addBtn, { backgroundColor: colors.primary }]}
+          onPress={() => setVisible(true)}
+        >
           <Text style={styles.addText}>+ Thêm</Text>
         </TouchableOpacity>
       </View>
@@ -56,6 +91,7 @@ export default function NotesPanel({ storyId }: { storyId: string }) {
       <FlatList
         data={items}
         keyExtractor={(i) => i.id}
+        contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) + 16 }}
         ListEmptyComponent={
           <Text style={{ color: colors.textMuted, textAlign: 'center', marginTop: 40 }}>
             Chưa có ghi chú nào
@@ -67,7 +103,14 @@ export default function NotesPanel({ storyId }: { storyId: string }) {
             onLongPress={() => {
               Alert.alert('Xóa ghi chú', item.title || 'Ghi chú', [
                 { text: 'Hủy', style: 'cancel' },
-                { text: 'Xóa', style: 'destructive', onPress: async () => { await deleteNote(item.id); load(); } },
+                {
+                  text: 'Xóa',
+                  style: 'destructive',
+                  onPress: async () => {
+                    await deleteNote(item.id);
+                    await load();
+                  },
+                },
               ]);
             }}
           >
@@ -76,7 +119,7 @@ export default function NotesPanel({ storyId }: { storyId: string }) {
                 <TouchableOpacity
                   onPress={async () => {
                     await toggleNoteDone(item.id, item.is_done !== 1);
-                    load();
+                    await load();
                   }}
                   style={[
                     styles.checkbox,
@@ -91,7 +134,10 @@ export default function NotesPanel({ storyId }: { storyId: string }) {
                 style={[
                   styles.cardTitle,
                   { color: colors.text, flex: 1 },
-                  item.is_done === 1 && { textDecorationLine: 'line-through', color: colors.textMuted },
+                  item.is_done === 1 && {
+                    textDecorationLine: 'line-through',
+                    color: colors.textMuted,
+                  },
                 ]}
               >
                 {item.title || item.content.slice(0, 40)}
@@ -100,29 +146,61 @@ export default function NotesPanel({ storyId }: { storyId: string }) {
                 <Text style={{ color: colors.primary, fontSize: 11, fontWeight: '700' }}>TODO</Text>
               )}
             </View>
-            {item.title && (
+            {item.title ? (
               <Text style={{ color: colors.textSecondary, fontSize: 13 }} numberOfLines={3}>
                 {item.content}
               </Text>
-            )}
+            ) : null}
           </TouchableOpacity>
         )}
       />
 
-      <Modal visible={visible} transparent animationType="slide" onRequestClose={() => setVisible(false)}>
-        <View style={[styles.overlay, { paddingBottom: Platform.OS === 'android' ? keyboardHeight : 0 }]}>
-          <View style={[styles.modal, { backgroundColor: colors.card, paddingBottom: Math.max(insets.bottom, 16) + 8 }]}>
-            <KeyboardSafeForm extraBottomSpace={20} autoScrollOnShow={false}>
+      <Modal
+        visible={visible}
+        transparent
+        animationType="slide"
+        onRequestClose={closeModal}
+      >
+        <KeyboardAvoidingView
+          style={[styles.overlay, { paddingTop: insets.top + 24 }]}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <View
+            style={[
+              styles.modal,
+              {
+                backgroundColor: colors.card,
+                paddingBottom: Math.max(insets.bottom, 16) + 8,
+              },
+            ]}
+          >
+            <KeyboardSafeForm
+              manageKeyboardInset={false}
+              extraBottomSpace={12}
+              autoScrollOnShow={false}
+            >
               <Text style={[styles.modalTitle, { color: colors.text }]}>Thêm ghi chú</Text>
               <TextInput
-                style={[styles.input, { backgroundColor: colors.background, color: colors.text, borderColor: colors.border }]}
+                style={[
+                  styles.input,
+                  { backgroundColor: colors.background, color: colors.text, borderColor: colors.border },
+                ]}
                 placeholder="Tiêu đề (tùy chọn)"
                 placeholderTextColor={colors.textMuted}
                 value={title}
                 onChangeText={setTitle}
+                autoFocus
               />
               <TextInput
-                style={[styles.input, { backgroundColor: colors.background, color: colors.text, borderColor: colors.border, minHeight: 100 }]}
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: colors.background,
+                    color: colors.text,
+                    borderColor: colors.border,
+                    minHeight: 100,
+                  },
+                ]}
                 placeholder="Nội dung *"
                 placeholderTextColor={colors.textMuted}
                 value={content}
@@ -139,16 +217,30 @@ export default function NotesPanel({ storyId }: { storyId: string }) {
                 />
               </View>
               <View style={{ flexDirection: 'row', gap: 12 }}>
-                <TouchableOpacity style={[styles.btn, { backgroundColor: colors.border }]} onPress={() => setVisible(false)}>
+                <TouchableOpacity
+                  style={[styles.btn, { backgroundColor: colors.border }]}
+                  onPress={closeModal}
+                  disabled={saving}
+                >
                   <Text style={{ color: colors.text }}>Hủy</Text>
                 </TouchableOpacity>
-                <TouchableOpacity style={[styles.btn, { backgroundColor: colors.primary }]} onPress={handleCreate}>
-                  <Text style={{ color: '#fff', fontWeight: '700' }}>Lưu</Text>
+                <TouchableOpacity
+                  style={[
+                    styles.btn,
+                    { backgroundColor: colors.primary },
+                    saving && { opacity: 0.7 },
+                  ]}
+                  onPress={handleCreate}
+                  disabled={saving}
+                >
+                  <Text style={{ color: '#fff', fontWeight: '700' }}>
+                    {saving ? 'Đang lưu...' : 'Lưu'}
+                  </Text>
                 </TouchableOpacity>
               </View>
             </KeyboardSafeForm>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   );
@@ -163,11 +255,21 @@ const styles = StyleSheet.create({
   cardHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   cardTitle: { fontSize: 15, fontWeight: '700' },
   checkbox: {
-    width: 22, height: 22, borderRadius: 6, borderWidth: 2,
-    justifyContent: 'center', alignItems: 'center',
+    width: 22,
+    height: 22,
+    borderRadius: 6,
+    borderWidth: 2,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
-  modal: { borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingHorizontal: 20, paddingTop: 20, maxHeight: '88%' },
+  modal: {
+    flexShrink: 1,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    paddingHorizontal: 20,
+    paddingTop: 20,
+  },
   modalTitle: { fontSize: 18, fontWeight: '700', marginBottom: 16 },
   input: { borderRadius: 10, padding: 12, marginBottom: 12, borderWidth: 1 },
   switchRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 },

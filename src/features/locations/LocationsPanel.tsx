@@ -1,6 +1,15 @@
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback } from 'react';
 import {
-  View, Text, TouchableOpacity, StyleSheet, FlatList, TextInput, Modal, Alert, Keyboard, Platform,
+  View,
+  Text,
+  TouchableOpacity,
+  StyleSheet,
+  FlatList,
+  TextInput,
+  Modal,
+  Alert,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -15,36 +24,56 @@ export default function LocationsPanel({ storyId }: { storyId: string }) {
   const [visible, setVisible] = useState(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [keyboardHeight, setKeyboardHeight] = useState(0);
-
-  useEffect(() => {
-    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
-    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
-    const showSub = Keyboard.addListener(showEvent, (e) => setKeyboardHeight(e.endCoordinates?.height ?? 0));
-    const hideSub = Keyboard.addListener(hideEvent, () => setKeyboardHeight(0));
-    return () => { showSub.remove(); hideSub.remove(); };
-  }, []);
+  const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
     setItems(await getLocations(storyId));
   }, [storyId]);
 
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+  useFocusEffect(
+    useCallback(() => {
+      load();
+    }, [load])
+  );
 
-  const handleCreate = async () => {
-    if (!name.trim()) return;
-    await createLocation({ storyId, name, description });
+  const closeModal = () => {
     setVisible(false);
     setName('');
     setDescription('');
-    load();
+  };
+
+  const handleCreate = async () => {
+    if (saving) return;
+    const trimmedName = name.trim();
+    if (!trimmedName) {
+      Alert.alert('Lỗi', 'Vui lòng nhập tên địa điểm');
+      return;
+    }
+
+    setSaving(true);
+    try {
+      await createLocation({
+        storyId,
+        name: trimmedName,
+        description: description.trim(),
+      });
+      closeModal();
+      await load();
+    } catch (e: any) {
+      Alert.alert('Lỗi', e?.message || 'Không thể lưu địa điểm');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
     <View style={{ flex: 1 }}>
       <View style={styles.toolbar}>
         <Text style={[styles.title, { color: colors.text }]}>Địa điểm / Bối cảnh</Text>
-        <TouchableOpacity style={[styles.addBtn, { backgroundColor: colors.primary }]} onPress={() => setVisible(true)}>
+        <TouchableOpacity
+          style={[styles.addBtn, { backgroundColor: colors.primary }]}
+          onPress={() => setVisible(true)}
+        >
           <Text style={styles.addText}>+ Thêm</Text>
         </TouchableOpacity>
       </View>
@@ -52,6 +81,7 @@ export default function LocationsPanel({ storyId }: { storyId: string }) {
       <FlatList
         data={items}
         keyExtractor={(i) => i.id}
+        contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) + 16 }}
         ListEmptyComponent={
           <Text style={{ color: colors.textMuted, textAlign: 'center', marginTop: 40 }}>
             Chưa có địa điểm nào
@@ -63,7 +93,14 @@ export default function LocationsPanel({ storyId }: { storyId: string }) {
             onLongPress={() => {
               Alert.alert('Xóa địa điểm', item.name, [
                 { text: 'Hủy', style: 'cancel' },
-                { text: 'Xóa', style: 'destructive', onPress: async () => { await deleteLocation(item.id); load(); } },
+                {
+                  text: 'Xóa',
+                  style: 'destructive',
+                  onPress: async () => {
+                    await deleteLocation(item.id);
+                    await load();
+                  },
+                },
               ]);
             }}
           >
@@ -77,20 +114,52 @@ export default function LocationsPanel({ storyId }: { storyId: string }) {
         )}
       />
 
-      <Modal visible={visible} transparent animationType="slide" onRequestClose={() => setVisible(false)}>
-        <View style={[styles.overlay, { paddingBottom: Platform.OS === 'android' ? keyboardHeight : 0 }]}>
-          <View style={[styles.modal, { backgroundColor: colors.card, paddingBottom: Math.max(insets.bottom, 16) + 8 }]}>
-            <KeyboardSafeForm extraBottomSpace={20} autoScrollOnShow={false}>
+      <Modal
+        visible={visible}
+        transparent
+        animationType="slide"
+        onRequestClose={closeModal}
+      >
+        <KeyboardAvoidingView
+          style={[styles.overlay, { paddingTop: insets.top + 24 }]}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <View
+            style={[
+              styles.modal,
+              {
+                backgroundColor: colors.card,
+                paddingBottom: Math.max(insets.bottom, 16) + 8,
+              },
+            ]}
+          >
+            <KeyboardSafeForm
+              manageKeyboardInset={false}
+              extraBottomSpace={12}
+              autoScrollOnShow={false}
+            >
               <Text style={[styles.modalTitle, { color: colors.text }]}>Thêm địa điểm</Text>
               <TextInput
-                style={[styles.input, { backgroundColor: colors.background, color: colors.text, borderColor: colors.border }]}
+                style={[
+                  styles.input,
+                  { backgroundColor: colors.background, color: colors.text, borderColor: colors.border },
+                ]}
                 placeholder="Tên địa điểm"
                 placeholderTextColor={colors.textMuted}
                 value={name}
                 onChangeText={setName}
+                autoFocus
               />
               <TextInput
-                style={[styles.input, { backgroundColor: colors.background, color: colors.text, borderColor: colors.border, minHeight: 80 }]}
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: colors.background,
+                    color: colors.text,
+                    borderColor: colors.border,
+                    minHeight: 80,
+                  },
+                ]}
                 placeholder="Mô tả"
                 placeholderTextColor={colors.textMuted}
                 value={description}
@@ -99,16 +168,30 @@ export default function LocationsPanel({ storyId }: { storyId: string }) {
                 textAlignVertical="top"
               />
               <View style={{ flexDirection: 'row', gap: 12 }}>
-                <TouchableOpacity style={[styles.btn, { backgroundColor: colors.border }]} onPress={() => setVisible(false)}>
+                <TouchableOpacity
+                  style={[styles.btn, { backgroundColor: colors.border }]}
+                  onPress={closeModal}
+                  disabled={saving}
+                >
                   <Text style={{ color: colors.text }}>Hủy</Text>
                 </TouchableOpacity>
-                <TouchableOpacity style={[styles.btn, { backgroundColor: colors.primary }]} onPress={handleCreate}>
-                  <Text style={{ color: '#fff', fontWeight: '700' }}>Lưu</Text>
+                <TouchableOpacity
+                  style={[
+                    styles.btn,
+                    { backgroundColor: colors.primary },
+                    saving && { opacity: 0.7 },
+                  ]}
+                  onPress={handleCreate}
+                  disabled={saving}
+                >
+                  <Text style={{ color: '#fff', fontWeight: '700' }}>
+                    {saving ? 'Đang lưu...' : 'Lưu'}
+                  </Text>
                 </TouchableOpacity>
               </View>
             </KeyboardSafeForm>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   );
@@ -122,7 +205,13 @@ const styles = StyleSheet.create({
   card: { padding: 14, borderRadius: 12, marginBottom: 10, borderWidth: 1 },
   cardTitle: { fontSize: 15, fontWeight: '700', marginBottom: 4 },
   overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
-  modal: { borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingHorizontal: 20, paddingTop: 20, maxHeight: '88%' },
+  modal: {
+    flexShrink: 1,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    paddingHorizontal: 20,
+    paddingTop: 20,
+  },
   modalTitle: { fontSize: 18, fontWeight: '700', marginBottom: 16 },
   input: { borderRadius: 10, padding: 12, marginBottom: 12, borderWidth: 1 },
   btn: { flex: 1, padding: 14, borderRadius: 10, alignItems: 'center' },

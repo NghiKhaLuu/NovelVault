@@ -9,8 +9,11 @@ import {
   Modal,
   TextInput,
   ScrollView,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { useFocusEffect } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   getCharactersByStory,
   createCharacter,
@@ -46,6 +49,7 @@ interface Props {
 }
 
 export default function CharactersPanel({ storyId }: Props) {
+  const insets = useSafeAreaInsets();
   const [characters, setCharacters] = useState<Character[]>([]);
   const [worlds, setWorlds] = useState<World[]>([]);
   const [relTypes, setRelTypes] = useState<RelationshipType[]>([]);
@@ -66,6 +70,7 @@ export default function CharactersPanel({ storyId }: Props) {
   const [typeModalVisible, setTypeModalVisible] = useState(false);
   const [newTypeLabel, setNewTypeLabel] = useState('');
   const [newTypeInverse, setNewTypeInverse] = useState('');
+  const [savingType, setSavingType] = useState(false);
 
   const [expandedRelIds, setExpandedRelIds] = useState<Record<string, boolean>>({});
 
@@ -236,15 +241,25 @@ export default function CharactersPanel({ storyId }: Props) {
   };
 
   const handleAddType = async () => {
-    if (!newTypeLabel.trim()) return;
-    await createRelationshipType({
-      storyId,
-      label: newTypeLabel.trim(),
-      inverseLabel: newTypeInverse.trim() || null,
-    });
-    setNewTypeLabel('');
-    setNewTypeInverse('');
-    await load();
+    if (savingType) return;
+    const trimmedLabel = newTypeLabel.trim();
+    if (!trimmedLabel) return;
+
+    setSavingType(true);
+    try {
+      await createRelationshipType({
+        storyId,
+        label: trimmedLabel,
+        inverseLabel: newTypeInverse.trim() || null,
+      });
+      setNewTypeLabel('');
+      setNewTypeInverse('');
+      await load();
+    } catch (e: any) {
+      Alert.alert('Lỗi', e?.message || 'Không thể tạo loại quan hệ');
+    } finally {
+      setSavingType(false);
+    }
   };
 
   const getTypeLabel = (typeId: string, isInverse = false) => {
@@ -405,7 +420,7 @@ export default function CharactersPanel({ storyId }: Props) {
       <FlatList
         data={characters}
         keyExtractor={(item) => item.id}
-        contentContainerStyle={{ paddingBottom: 40 }}
+        contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) + 24 }}
         ListEmptyComponent={
           <Text style={styles.empty}>Chưa có nhân vật. Bấm + Thêm để tạo.</Text>
         }
@@ -476,11 +491,24 @@ export default function CharactersPanel({ storyId }: Props) {
       )}
 
       {/* Detail Modal */}
-      <Modal visible={!!detailChar} animationType="slide" transparent>
-        <View style={styles.overlay}>
-          <View style={styles.detailModal}>
+      <Modal
+        visible={!!detailChar}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setDetailChar(null)}
+      >
+        <KeyboardAvoidingView
+          style={[styles.overlay, { paddingTop: insets.top + 24 }]}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <View
+            style={[
+              styles.detailModal,
+              { paddingBottom: Math.max(insets.bottom, 16) + 8 },
+            ]}
+          >
             {detailChar && (
-              <ScrollView>
+              <ScrollView keyboardShouldPersistTaps="handled">
                 <View style={styles.detailHeader}>
                   <CharacterAvatar
                     name={detailChar.name}
@@ -522,8 +550,9 @@ export default function CharactersPanel({ storyId }: Props) {
                   <TouchableOpacity
                     style={styles.detailBtn}
                     onPress={() => {
+                      const target = detailChar;
                       setDetailChar(null);
-                      openEdit(detailChar);
+                      openEdit(target);
                     }}
                   >
                     <Text style={styles.detailBtnText}>Sửa</Text>
@@ -613,54 +642,73 @@ export default function CharactersPanel({ storyId }: Props) {
               </ScrollView>
             )}
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Relationship Types Manager */}
-      <Modal visible={typeModalVisible} animationType="slide" transparent>
-        <View style={styles.overlay}>
-          <View style={styles.detailModal}>
-            <KeyboardSafeForm extraBottomSpace={28} autoScrollOnShow={false}>
+      <Modal
+        visible={typeModalVisible}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setTypeModalVisible(false)}
+      >
+        <KeyboardAvoidingView
+          style={[styles.overlay, { paddingTop: insets.top + 24 }]}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <View
+            style={[
+              styles.detailModal,
+              { paddingBottom: Math.max(insets.bottom, 16) + 8 },
+            ]}
+          >
+            <KeyboardSafeForm
+              manageKeyboardInset={false}
+              extraBottomSpace={28}
+              autoScrollOnShow={false}
+            >
               <Text style={styles.detailName}>Quản lý loại quan hệ</Text>
               <Text style={styles.hint}>
                 Không có loại mặc định cứng. Bạn toàn quyền thêm / sửa / xóa.
               </Text>
 
-              <FlatList
-                data={relTypes}
-                keyExtractor={(item) => item.id}
-                style={{ maxHeight: 220 }}
-                ListEmptyComponent={
+              <ScrollView
+                nestedScrollEnabled
+                keyboardShouldPersistTaps="handled"
+                style={{ maxHeight: 220, marginBottom: 8 }}
+              >
+                {relTypes.length === 0 ? (
                   <Text style={styles.empty}>Chưa có loại quan hệ nào</Text>
-                }
-                renderItem={({ item }) => (
-                  <View style={styles.typeRow}>
-                    <View>
-                      <Text style={styles.typeLabel}>{item.label}</Text>
-                      {item.inverse_label ? (
-                        <Text style={styles.typeInverse}>Ngược: {item.inverse_label}</Text>
-                      ) : null}
-                    </View>
-                    <TouchableOpacity
-                      onPress={() => {
-                        Alert.alert('Xóa loại quan hệ', `Xóa “${item.label}”?`, [
-                          { text: 'Hủy', style: 'cancel' },
-                          {
-                            text: 'Xóa',
-                            style: 'destructive',
-                            onPress: async () => {
-                              await deleteRelationshipType(item.id);
-                              await load();
+                ) : (
+                  relTypes.map((item) => (
+                    <View key={item.id} style={styles.typeRow}>
+                      <View>
+                        <Text style={styles.typeLabel}>{item.label}</Text>
+                        {item.inverse_label ? (
+                          <Text style={styles.typeInverse}>Ngược: {item.inverse_label}</Text>
+                        ) : null}
+                      </View>
+                      <TouchableOpacity
+                        onPress={() => {
+                          Alert.alert('Xóa loại quan hệ', `Xóa “${item.label}”?`, [
+                            { text: 'Hủy', style: 'cancel' },
+                            {
+                              text: 'Xóa',
+                              style: 'destructive',
+                              onPress: async () => {
+                                await deleteRelationshipType(item.id);
+                                await load();
+                              },
                             },
-                          },
-                        ]);
-                      }}
-                    >
-                      <Text style={styles.deleteType}>Xóa</Text>
-                    </TouchableOpacity>
-                  </View>
+                          ]);
+                        }}
+                      >
+                        <Text style={styles.deleteType}>Xóa</Text>
+                      </TouchableOpacity>
+                    </View>
+                  ))
                 )}
-              />
+              </ScrollView>
 
               <Text style={styles.label}>Thêm loại mới</Text>
               <TextInput
@@ -679,7 +727,12 @@ export default function CharactersPanel({ storyId }: Props) {
               />
 
               <Text style={styles.hint}>Gợi ý nhanh:</Text>
-              <ScrollView horizontal style={{ maxHeight: 36, marginBottom: 8 }}>
+              <ScrollView
+                horizontal
+                keyboardShouldPersistTaps="handled"
+                showsHorizontalScrollIndicator={false}
+                style={{ maxHeight: 36, marginBottom: 8 }}
+              >
                 {SUGGESTED_RELATIONSHIP_TYPES.map((s) => (
                   <TouchableOpacity
                     key={s.label}
@@ -694,8 +747,14 @@ export default function CharactersPanel({ storyId }: Props) {
                 ))}
               </ScrollView>
 
-              <TouchableOpacity style={styles.addBtn} onPress={handleAddType}>
-                <Text style={styles.addBtnText}>Thêm loại quan hệ</Text>
+              <TouchableOpacity
+                style={[styles.addBtn, savingType && { opacity: 0.7 }]}
+                onPress={handleAddType}
+                disabled={savingType}
+              >
+                <Text style={styles.addBtnText}>
+                  {savingType ? 'Đang thêm...' : 'Thêm loại quan hệ'}
+                </Text>
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -706,7 +765,7 @@ export default function CharactersPanel({ storyId }: Props) {
               </TouchableOpacity>
             </KeyboardSafeForm>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   );
@@ -777,11 +836,11 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   detailModal: {
+    flexShrink: 1,
     backgroundColor: '#1e293b',
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     padding: 20,
-    maxHeight: '85%',
   },
   detailHeader: { flexDirection: 'row', alignItems: 'center', marginBottom: 12 },
   detailName: { fontSize: 20, fontWeight: '800', color: '#f8fafc' },

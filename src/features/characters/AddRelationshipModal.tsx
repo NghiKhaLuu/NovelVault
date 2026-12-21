@@ -6,10 +6,10 @@ import {
   TouchableOpacity,
   StyleSheet,
   Modal,
-  FlatList,
+  ScrollView,
   Switch,
   Alert,
-  Keyboard,
+  KeyboardAvoidingView,
   Platform,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -21,15 +21,13 @@ interface Props {
   fromCharacter: Character;
   allCharacters: Character[];
   relationshipTypes: RelationshipType[];
-  /** ID đối tượng đã có quan hệ 1 chiều trỏ ngược về fromCharacter */
   reverseOneWayTargetIds?: string[];
-  /** ID đối tượng đã có quan hệ 2 chiều với fromCharacter */
   existingBidirectionalTargetIds?: string[];
+  onUpdateTypeInverse?: (typeId: string, inverseLabel: string | null) => Promise<void>;
   onAdd: (params: {
     toCharacterId: string;
     relationshipTypeId: string;
     isBidirectional: boolean;
-    /** true = fromCharacter giữ nhãn chính; false = fromCharacter giữ nhãn ngược (inverse_label) */
     asPrimaryRole?: boolean;
     note?: string;
   }) => Promise<void>;
@@ -43,6 +41,7 @@ export default function AddRelationshipModal({
   relationshipTypes,
   reverseOneWayTargetIds = [],
   existingBidirectionalTargetIds = [],
+  onUpdateTypeInverse,
   onAdd,
   onClose,
 }: Props) {
@@ -52,16 +51,23 @@ export default function AddRelationshipModal({
   const [selectedTypeId, setSelectedTypeId] = useState<string | null>(null);
   const [asPrimaryRole, setAsPrimaryRole] = useState(true);
   const [isBidirectional, setIsBidirectional] = useState(false);
+  const [inverseDraft, setInverseDraft] = useState('');
+  const [savingInverse, setSavingInverse] = useState(false);
   const [note, setNote] = useState('');
   const [loading, setLoading] = useState(false);
-  const [keyboardHeight, setKeyboardHeight] = useState(0);
 
   const selectedType = useMemo(
     () => relationshipTypes.find((t) => t.id === selectedTypeId) ?? null,
     [relationshipTypes, selectedTypeId]
   );
 
-  const hasInverseLabel = Boolean(selectedType?.inverse_label?.trim());
+  const effectiveInverseLabel = useMemo(() => {
+    const draft = inverseDraft.trim();
+    if (draft) return draft;
+    return selectedType?.inverse_label?.trim() || '';
+  }, [inverseDraft, selectedType]);
+
+  const hasInverseLabel = Boolean(effectiveInverseLabel);
 
   const isAlreadyBidirectional = useMemo(
     () => (selectedToId ? existingBidirectionalTargetIds.includes(selectedToId) : false),
@@ -74,32 +80,19 @@ export default function AddRelationshipModal({
   );
 
   useEffect(() => {
-    if (!selectedType) return;
-    if (hasInverseLabel) {
-      // Quan hệ có cặp đối ứng (Sư phụ / Đệ tử): mặc định 1 chiều có chiều vai trò, không bật đồng bộ 2 chiều
+    if (!selectedType) {
+      setInverseDraft('');
+      return;
+    }
+    const inv = selectedType.inverse_label?.trim() ?? '';
+    setInverseDraft(inv);
+    setAsPrimaryRole(true);
+    if (inv) {
       setIsBidirectional(false);
-      setAsPrimaryRole(true);
     } else if (isReverseOneWayLocked || isAlreadyBidirectional) {
       setIsBidirectional(false);
     }
-  }, [selectedType, hasInverseLabel, isReverseOneWayLocked, isAlreadyBidirectional]);
-
-  useEffect(() => {
-    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
-    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
-
-    const showSub = Keyboard.addListener(showEvent, (e) => {
-      setKeyboardHeight(e.endCoordinates?.height ?? 0);
-    });
-    const hideSub = Keyboard.addListener(hideEvent, () => {
-      setKeyboardHeight(0);
-    });
-
-    return () => {
-      showSub.remove();
-      hideSub.remove();
-    };
-  }, []);
+  }, [selectedType, isReverseOneWayLocked, isAlreadyBidirectional]);
 
   const filteredCharacters = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -124,17 +117,35 @@ export default function AddRelationshipModal({
     [allCharacters, selectedToId]
   );
 
+  const targetName = selectedTarget?.name || 'đối tượng';
+
   const resetAndClose = () => {
     setSelectedToId(null);
     setSelectedTypeId(null);
     setAsPrimaryRole(true);
     setIsBidirectional(false);
+    setInverseDraft('');
     setNote('');
     setSearch('');
     onClose();
   };
 
+  const handleSaveInverse = async () => {
+    if (!selectedType || !onUpdateTypeInverse || savingInverse) return;
+    setSavingInverse(true);
+    try {
+      const cleaned = inverseDraft.trim() || null;
+      await onUpdateTypeInverse(selectedType.id, cleaned);
+      Alert.alert('Đã cập nhật', 'Đã lưu nhãn đối ứng cho loại quan hệ này.');
+    } catch (e: any) {
+      Alert.alert('Lỗi', e?.message || 'Không thể cập nhật loại quan hệ');
+    } finally {
+      setSavingInverse(false);
+    }
+  };
+
   const handleSave = async () => {
+    if (loading) return;
     if (!selectedToId) {
       Alert.alert('Lỗi', 'Vui lòng chọn đối tượng quan hệ');
       return;
@@ -173,13 +184,19 @@ export default function AddRelationshipModal({
 
   const biSwitchDisabled = hasInverseLabel || isReverseOneWayLocked || isAlreadyBidirectional;
 
+  const fromRole = asPrimaryRole ? selectedType?.label : effectiveInverseLabel;
+  const toRole = asPrimaryRole ? effectiveInverseLabel : selectedType?.label;
+
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={resetAndClose}>
-      <View
-        style={[
-          styles.overlay,
-          { paddingBottom: keyboardHeight > 0 ? keyboardHeight : 0 },
-        ]}
+    <Modal
+      visible={visible}
+      animationType="slide"
+      transparent
+      onRequestClose={resetAndClose}
+    >
+      <KeyboardAvoidingView
+        style={[styles.overlay, { paddingTop: insets.top + 24 }]}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         <View
           style={[
@@ -200,103 +217,143 @@ export default function AddRelationshipModal({
             onChangeText={setSearch}
           />
 
-          <FlatList
-            data={filteredCharacters}
-            keyExtractor={(item) => item.id}
-            style={styles.list}
+          <ScrollView
             nestedScrollEnabled
             keyboardShouldPersistTaps="handled"
-            ListEmptyComponent={
+            style={styles.list}
+          >
+            {filteredCharacters.length === 0 ? (
               <Text style={styles.empty}>Không tìm thấy nhân vật phù hợp</Text>
-            }
-            renderItem={({ item }) => {
-              const isSelected = selectedToId === item.id;
-              return (
-                <TouchableOpacity
-                  style={[styles.charItem, isSelected && styles.charItemActive]}
-                  onPress={() => setSelectedToId(item.id)}
-                >
-                  <Text style={[styles.charName, isSelected && styles.charNameActive]}>
-                    {item.name}
-                  </Text>
-                </TouchableOpacity>
-              );
-            }}
-          />
+            ) : (
+              filteredCharacters.map((item) => {
+                const isSelected = selectedToId === item.id;
+                return (
+                  <TouchableOpacity
+                    key={item.id}
+                    style={[styles.charItem, isSelected && styles.charItemActive]}
+                    onPress={() => setSelectedToId(item.id)}
+                  >
+                    <Text style={[styles.charName, isSelected && styles.charNameActive]}>
+                      {item.name}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })
+            )}
+          </ScrollView>
 
           <KeyboardSafeForm
-            extraBottomSpace={20}
+            manageKeyboardInset={false}
+            extraBottomSpace={12}
             autoScrollOnShow={false}
             style={styles.formScroll}
           >
             <Text style={styles.label}>Loại quan hệ</Text>
-            <FlatList
-              data={relationshipTypes}
-              keyExtractor={(item) => item.id}
+            <ScrollView
               horizontal
               nestedScrollEnabled
               keyboardShouldPersistTaps="handled"
               showsHorizontalScrollIndicator={false}
               style={styles.typeList}
-              renderItem={({ item }) => (
-                <TouchableOpacity
-                  style={[
-                    styles.typeChip,
-                    selectedTypeId === item.id && styles.typeChipActive,
-                  ]}
-                  onPress={() => setSelectedTypeId(item.id)}
-                >
-                  <Text
+            >
+              {relationshipTypes.map((item) => {
+                const inv = item.inverse_label?.trim();
+                const isSelected = selectedTypeId === item.id;
+                return (
+                  <TouchableOpacity
+                    key={item.id}
                     style={[
-                      styles.typeText,
-                      selectedTypeId === item.id && styles.typeTextActive,
+                      styles.typeChip,
+                      isSelected && styles.typeChipActive,
                     ]}
+                    onPress={() => setSelectedTypeId(item.id)}
                   >
-                    {item.label}
-                  </Text>
-                </TouchableOpacity>
-              )}
-            />
+                    <Text
+                      style={[
+                        styles.typeText,
+                        isSelected && styles.typeTextActive,
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {inv ? `${item.label} ↔ ${inv}` : item.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
 
-            {/* Chọn vai trò của nhân vật hiện tại khi loại quan hệ có nhãn ngược */}
-            {selectedType && hasInverseLabel && (
+            {selectedType && (
               <View style={styles.roleBox}>
-                <Text style={styles.label}>
-                  Vai trò của “{fromCharacter.name}” là gì?
-                </Text>
-                <View style={styles.roleChoices}>
-                  <TouchableOpacity
-                    style={[styles.roleChip, asPrimaryRole && styles.roleChipActive]}
-                    onPress={() => setAsPrimaryRole(true)}
-                  >
-                    <Text style={[styles.roleText, asPrimaryRole && styles.roleTextActive]}>
-                      {selectedType.label}
-                    </Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[styles.roleChip, !asPrimaryRole && styles.roleChipActive]}
-                    onPress={() => setAsPrimaryRole(false)}
-                  >
-                    <Text style={[styles.roleText, !asPrimaryRole && styles.roleTextActive]}>
-                      {selectedType.inverse_label}
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-                {selectedTarget && (
-                  <Text style={styles.previewText}>
-                    {fromCharacter.name} (
-                    {asPrimaryRole ? selectedType.label : selectedType.inverse_label}){' '}
-                    {selectedTarget.name}
-                    {'\n'}→ Tự động gắn bên kia:{' '}
-                    {selectedTarget.name} (
-                    {asPrimaryRole ? selectedType.inverse_label : selectedType.label}){' '}
-                    {fromCharacter.name}
+                <View style={styles.inverseHeaderRow}>
+                  <Text style={styles.label}>
+                    Cặp: {selectedType.label} ↔ {effectiveInverseLabel || 'Chưa đặt'}
                   </Text>
+                  {onUpdateTypeInverse && (
+                    <TouchableOpacity
+                      onPress={handleSaveInverse}
+                      disabled={savingInverse}
+                      style={[styles.saveInverseBtn, savingInverse && { opacity: 0.7 }]}
+                    >
+                      <Text style={styles.saveInverseText}>
+                        {savingInverse ? 'Lưu...' : 'Lưu cặp'}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+
+                <Text style={styles.subLabel}>
+                  Nhãn chiều ngược lại (cho {targetName} → {fromCharacter.name})
+                </Text>
+                <TextInput
+                  style={[styles.input, styles.compactInput]}
+                  placeholder="Vd: Đồ đệ, Đệ tử..."
+                  placeholderTextColor="#64748b"
+                  value={inverseDraft}
+                  onChangeText={(text) => {
+                    setInverseDraft(text);
+                    if (text.trim()) setIsBidirectional(false);
+                  }}
+                />
+
+                {hasInverseLabel && (
+                  <>
+                    <Text style={styles.label}>Xác nhận chiều quan hệ</Text>
+                    <View style={styles.roleChoicesCol}>
+                      <TouchableOpacity
+                        style={[styles.roleOption, asPrimaryRole && styles.roleOptionActive]}
+                        onPress={() => setAsPrimaryRole(true)}
+                      >
+                        <View style={[styles.radio, asPrimaryRole && styles.radioActive]}>
+                          {asPrimaryRole && <View style={styles.radioDot} />}
+                        </View>
+                        <Text style={[styles.roleText, asPrimaryRole && styles.roleTextActive]}>
+                          {fromCharacter.name} là {selectedType.label} của {targetName}
+                        </Text>
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        style={[styles.roleOption, !asPrimaryRole && styles.roleOptionActive]}
+                        onPress={() => setAsPrimaryRole(false)}
+                      >
+                        <View style={[styles.radio, !asPrimaryRole && styles.radioActive]}>
+                          {!asPrimaryRole && <View style={styles.radioDot} />}
+                        </View>
+                        <Text style={[styles.roleText, !asPrimaryRole && styles.roleTextActive]}>
+                          {fromCharacter.name} là {effectiveInverseLabel} của {targetName}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+
+                    {selectedTarget && (
+                      <Text style={styles.previewText}>
+                        Chiều ngược lại: {selectedTarget.name} là {toRole} của {fromCharacter.name}
+                      </Text>
+                    )}
+                  </>
                 )}
               </View>
             )}
 
-            {/* Quan hệ đơn phương (không có inverse_label) */}
             {selectedType && !hasInverseLabel && (
               <>
                 <View style={styles.bidirectionalRow}>
@@ -314,7 +371,7 @@ export default function AddRelationshipModal({
                     ? 'Hai nhân vật đã có quan hệ đối xứng.'
                     : isReverseOneWayLocked
                       ? 'Đã khóa 2 chiều vì đối tượng này đang có quan hệ 1 chiều trỏ về nhân vật hiện tại.'
-                      : 'Tắt (mặc định): chỉ tạo 1 chiều A → B (ví dụ Tình yêu, bên B tự cài riêng). Bật: quan hệ đối xứng 2 bên.'}
+                      : 'Tắt (mặc định): chỉ tạo 1 chiều A → B. Bật: quan hệ đối xứng 2 bên. Hoặc nhập nhãn ngược ở trên để tạo cặp có chiều.'}
                 </Text>
               </>
             )}
@@ -343,7 +400,7 @@ export default function AddRelationshipModal({
             </View>
           </KeyboardSafeForm>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -355,18 +412,19 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   modal: {
+    flexShrink: 1,
     backgroundColor: '#1e293b',
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     paddingHorizontal: 20,
     paddingTop: 20,
-    maxHeight: '90%',
   },
   formScroll: {
     flexGrow: 0,
   },
   title: { fontSize: 17, fontWeight: '700', color: '#f8fafc', marginBottom: 14 },
   label: { fontSize: 13, fontWeight: '600', color: '#94a3b8', marginBottom: 6 },
+  subLabel: { fontSize: 12, color: '#64748b', marginBottom: 6 },
   input: {
     backgroundColor: '#0f172a',
     borderRadius: 10,
@@ -378,7 +436,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#334155',
   },
-  list: { maxHeight: 140, marginBottom: 12 },
+  compactInput: {
+    paddingVertical: 9,
+    fontSize: 14,
+    marginBottom: 10,
+  },
+  list: { maxHeight: 132, marginBottom: 12 },
   charItem: {
     paddingVertical: 11,
     paddingHorizontal: 14,
@@ -392,7 +455,7 @@ const styles = StyleSheet.create({
   empty: { color: '#64748b', textAlign: 'center', padding: 14 },
   typeList: { maxHeight: 44, marginBottom: 12 },
   typeChip: {
-    paddingHorizontal: 14,
+    paddingHorizontal: 11,
     paddingVertical: 8,
     borderRadius: 16,
     backgroundColor: '#0f172a',
@@ -401,7 +464,7 @@ const styles = StyleSheet.create({
     borderColor: '#334155',
   },
   typeChipActive: { backgroundColor: '#3b82f6', borderColor: '#3b82f6' },
-  typeText: { color: '#94a3b8', fontSize: 13, fontWeight: '600' },
+  typeText: { color: '#94a3b8', fontSize: 12, fontWeight: '600' },
   typeTextActive: { color: '#fff' },
   roleBox: {
     backgroundColor: '#0f172a',
@@ -411,19 +474,54 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#334155',
   },
-  roleChoices: { flexDirection: 'row', gap: 8, marginTop: 4 },
-  roleChip: {
-    flex: 1,
-    paddingVertical: 10,
+  inverseHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 2,
+  },
+  saveInverseBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 6,
+    backgroundColor: '#1d4ed8',
+  },
+  saveInverseText: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  roleChoicesCol: { gap: 8, marginTop: 2 },
+  roleOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 11,
     paddingHorizontal: 12,
     borderRadius: 10,
     backgroundColor: '#1e293b',
     borderWidth: 1,
     borderColor: '#475569',
+  },
+  roleOptionActive: { backgroundColor: '#1d4ed8', borderColor: '#60a5fa' },
+  radio: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    borderWidth: 2,
+    borderColor: '#94a3b8',
+    justifyContent: 'center',
     alignItems: 'center',
   },
-  roleChipActive: { backgroundColor: '#2563eb', borderColor: '#60a5fa' },
-  roleText: { color: '#cbd5e1', fontWeight: '600', fontSize: 13 },
+  radioActive: { borderColor: '#fff' },
+  radioDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#fff',
+  },
+  roleText: { color: '#e2e8f0', fontWeight: '600', fontSize: 13, flex: 1 },
   roleTextActive: { color: '#fff', fontWeight: '700' },
   previewText: { color: '#93c5fd', fontSize: 12, marginTop: 10, lineHeight: 18 },
   bidirectionalRow: {

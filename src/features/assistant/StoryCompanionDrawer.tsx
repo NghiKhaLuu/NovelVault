@@ -34,7 +34,8 @@ export default function StoryCompanionDrawer({ storyId, onClose }: Props) {
     const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
 
     const showSub = Keyboard.addListener(showEvent, (e) => {
-      setKeyboardHeight(e.endCoordinates?.height ?? 0);
+      const h = e.endCoordinates?.height ?? 0;
+      if (h > 80) setKeyboardHeight(h);
     });
     const hideSub = Keyboard.addListener(hideEvent, () => {
       setKeyboardHeight(0);
@@ -47,12 +48,13 @@ export default function StoryCompanionDrawer({ storyId, onClose }: Props) {
   }, []);
 
   const handleSearch = async () => {
-    if (!query.trim()) return;
+    const trimmed = query.trim();
+    if (!trimmed || loading) return;
     setLoading(true);
     try {
       const [ans, results] = await Promise.all([
-        askStoryQuestion(storyId, query),
-        searchStoryContent(storyId, query),
+        askStoryQuestion(storyId, trimmed),
+        searchStoryContent(storyId, trimmed),
       ]);
       setAnswer(ans);
       setHits(results);
@@ -61,8 +63,13 @@ export default function StoryCompanionDrawer({ storyId, onClose }: Props) {
     }
   };
 
+  const isKeyboardOpen = keyboardHeight > 0;
   const bottomPadding =
-    Math.max(insets.bottom, 16) + (Platform.OS === 'android' ? keyboardHeight : 0);
+    Platform.OS === 'android'
+      ? isKeyboardOpen
+        ? keyboardHeight + 8
+        : Math.max(insets.bottom, 16)
+      : Math.max(insets.bottom, 16);
 
   return (
     <KeyboardAvoidingView
@@ -102,8 +109,13 @@ export default function StoryCompanionDrawer({ storyId, onClose }: Props) {
           returnKeyType="search"
         />
         <TouchableOpacity
-          style={[styles.searchBtn, { backgroundColor: colors.primary }]}
+          style={[
+            styles.searchBtn,
+            { backgroundColor: colors.primary },
+            (loading || !query.trim()) && { opacity: 0.65 },
+          ]}
           onPress={handleSearch}
+          disabled={loading || !query.trim()}
         >
           {loading ? (
             <ActivityIndicator color="#fff" size="small" />
@@ -121,10 +133,20 @@ export default function StoryCompanionDrawer({ storyId, onClose }: Props) {
 
       <FlatList
         data={hits}
-        keyExtractor={(item, i) => item.id + i}
+        keyExtractor={(item, i) => `${item.id}-${i}`}
         style={{ marginTop: 12 }}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
         contentContainerStyle={{ paddingBottom: 12 }}
+        ListEmptyComponent={
+          answer && !loading ? (
+            <Text style={{ color: colors.textMuted, fontSize: 13, marginTop: 8 }}>
+              Không tìm thấy đoạn trích khớp trực tiếp.
+            </Text>
+          ) : (
+            <></>
+          )
+        }
         renderItem={({ item }) => (
           <View style={[styles.hit, { borderColor: colors.border }]}>
             <Text style={{ color: colors.primary, fontSize: 11, fontWeight: '700' }}>

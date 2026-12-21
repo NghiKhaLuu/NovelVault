@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -28,7 +28,7 @@ export default function EditStoryScreen() {
   const { storyId } = useLocalSearchParams<{ storyId: string }>();
   const { session } = useAuth();
 
-  const [story, setStory] = useState<Story | null>(null);
+  const [, setStory] = useState<Story | null>(null);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [genre, setGenre] = useState<string | null>(null);
@@ -39,10 +39,14 @@ export default function EditStoryScreen() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
+  const descRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+
   useEffect(() => {
     if (!storyId) return;
+    let active = true;
     (async () => {
       const s = await getStoryById(storyId);
+      if (!active) return;
       if (s) {
         setStory(s);
         setTitle(s.title);
@@ -54,10 +58,15 @@ export default function EditStoryScreen() {
       }
       setLoading(false);
     })();
+    return () => {
+      active = false;
+    };
   }, [storyId]);
 
   const handleSave = async () => {
-    if (!title.trim()) {
+    if (saving) return;
+    const trimmedTitle = title.trim();
+    if (!trimmedTitle) {
       Alert.alert('Lỗi', 'Tên truyện không được để trống');
       return;
     }
@@ -66,7 +75,7 @@ export default function EditStoryScreen() {
     setSaving(true);
     try {
       await updateStory(storyId, {
-        title: title.trim(),
+        title: trimmedTitle,
         description: description.trim() || null,
         genre,
         status,
@@ -96,7 +105,7 @@ export default function EditStoryScreen() {
       <CoverEditor
         initialUri={coverUri}
         initialConfig={coverConfig ?? undefined}
-        title={title}
+        title={title.trim() || 'Tác phẩm'}
         authorName={session?.displayName || 'Tác giả'}
         onSave={(uri, config) => {
           setCoverUri(uri);
@@ -123,10 +132,11 @@ export default function EditStoryScreen() {
 
       <KeyboardSafeForm
         contentContainerStyle={styles.content}
-        extraBottomSpace={40}
+        extraBottomSpace={32}
         autoScrollOnShow={false}
+        includeSafeAreaBottom
+        addAndroidKeyboardPadding={false}
       >
-        {/* Cover */}
         <TouchableOpacity
           style={styles.coverPreview}
           onPress={() => setShowCoverEditor(true)}
@@ -150,10 +160,13 @@ export default function EditStoryScreen() {
           placeholder="Tên truyện"
           placeholderTextColor="#64748b"
           maxLength={120}
+          returnKeyType="next"
+          onSubmitEditing={() => descRef.current?.focus()}
         />
 
         <Text style={styles.label}>Mô tả / Tóm tắt</Text>
         <TextInput
+          ref={descRef}
           style={[styles.input, styles.textArea]}
           value={description}
           onChangeText={setDescription}
@@ -164,7 +177,12 @@ export default function EditStoryScreen() {
         />
 
         <Text style={styles.label}>Thể loại</Text>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          style={styles.chipRow}
+        >
           {GENRES.map((g) => (
             <TouchableOpacity
               key={g}

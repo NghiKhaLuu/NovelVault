@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback } from 'react';
 import {
   View,
   Text,
@@ -8,7 +8,7 @@ import {
   FlatList,
   Modal,
   Alert,
-  Keyboard,
+  KeyboardAvoidingView,
   Platform,
 } from 'react-native';
 import { useFocusEffect } from 'expo-router';
@@ -36,15 +36,7 @@ export default function IdeasPanel({ storyId }: Props) {
   const [content, setContent] = useState('');
   const [status, setStatus] = useState<IdeaStatus>('new');
   const [tagsText, setTagsText] = useState('');
-  const [keyboardHeight, setKeyboardHeight] = useState(0);
-
-  useEffect(() => {
-    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
-    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
-    const showSub = Keyboard.addListener(showEvent, (e) => setKeyboardHeight(e.endCoordinates?.height ?? 0));
-    const hideSub = Keyboard.addListener(hideEvent, () => setKeyboardHeight(0));
-    return () => { showSub.remove(); hideSub.remove(); };
-  }, []);
+  const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
     const list = await getIdeasByStory(storyId);
@@ -81,6 +73,7 @@ export default function IdeasPanel({ storyId }: Props) {
   };
 
   const handleSave = async () => {
+    if (saving) return;
     if (!content.trim()) {
       Alert.alert('Lỗi', 'Nội dung ý tưởng không được để trống');
       return;
@@ -91,25 +84,32 @@ export default function IdeasPanel({ storyId }: Props) {
       .map((t) => t.trim())
       .filter(Boolean);
 
-    if (editingId) {
-      await updateIdea(editingId, {
-        title: title.trim() || undefined,
-        content: content.trim(),
-        status,
-        tags_json: JSON.stringify(tags),
-      });
-    } else {
-      await createIdea({
-        storyId,
-        title: title.trim() || undefined,
-        content: content.trim(),
-        status,
-        tags,
-      });
-    }
+    setSaving(true);
+    try {
+      if (editingId) {
+        await updateIdea(editingId, {
+          title: title.trim() || undefined,
+          content: content.trim(),
+          status,
+          tags_json: JSON.stringify(tags),
+        });
+      } else {
+        await createIdea({
+          storyId,
+          title: title.trim() || undefined,
+          content: content.trim(),
+          status,
+          tags,
+        });
+      }
 
-    setModalVisible(false);
-    await load();
+      setModalVisible(false);
+      await load();
+    } catch (e: any) {
+      Alert.alert('Lỗi', e?.message || 'Không thể lưu ý tưởng');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleDelete = (id: string) => {
@@ -168,16 +168,33 @@ export default function IdeasPanel({ storyId }: Props) {
         data={ideas}
         keyExtractor={(i) => i.id}
         renderItem={renderItem}
-        contentContainerStyle={{ paddingBottom: 40 }}
+        contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) + 24 }}
         ListEmptyComponent={
           <Text style={styles.empty}>Chưa có ý tưởng nào. Bấm + Thêm để ghi lại.</Text>
         }
       />
 
-      <Modal visible={modalVisible} animationType="slide" transparent onRequestClose={() => setModalVisible(false)}>
-        <View style={[styles.modalOverlay, { paddingBottom: Platform.OS === 'android' ? keyboardHeight : 0 }]}>
-          <View style={[styles.modal, { paddingBottom: Math.max(insets.bottom, 16) + 12 }]}>
-            <KeyboardSafeForm extraBottomSpace={24} autoScrollOnShow={false}>
+      <Modal
+        visible={modalVisible}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setModalVisible(false)}
+      >
+        <KeyboardAvoidingView
+          style={[styles.modalOverlay, { paddingTop: insets.top + 24 }]}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <View
+            style={[
+              styles.modal,
+              { paddingBottom: Math.max(insets.bottom, 16) + 12 },
+            ]}
+          >
+            <KeyboardSafeForm
+              manageKeyboardInset={false}
+              extraBottomSpace={12}
+              autoScrollOnShow={false}
+            >
               <Text style={styles.modalTitle}>
                 {editingId ? 'Sửa ý tưởng' : 'Thêm ý tưởng mới'}
               </Text>
@@ -232,16 +249,21 @@ export default function IdeasPanel({ storyId }: Props) {
                 <TouchableOpacity
                   style={styles.cancelBtn}
                   onPress={() => setModalVisible(false)}
+                  disabled={saving}
                 >
                   <Text style={styles.cancelText}>Hủy</Text>
                 </TouchableOpacity>
-                <TouchableOpacity style={styles.saveBtn} onPress={handleSave}>
-                  <Text style={styles.saveText}>Lưu</Text>
+                <TouchableOpacity
+                  style={[styles.saveBtn, saving && { opacity: 0.7 }]}
+                  onPress={handleSave}
+                  disabled={saving}
+                >
+                  <Text style={styles.saveText}>{saving ? 'Đang lưu...' : 'Lưu'}</Text>
                 </TouchableOpacity>
               </View>
             </KeyboardSafeForm>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   );
@@ -284,12 +306,12 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   modal: {
+    flexShrink: 1,
     backgroundColor: '#1e293b',
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     paddingHorizontal: 20,
     paddingTop: 20,
-    maxHeight: '90%',
   },
   modalTitle: { fontSize: 18, fontWeight: '700', color: '#f8fafc', marginBottom: 16 },
   input: {

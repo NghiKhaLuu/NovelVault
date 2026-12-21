@@ -1,11 +1,25 @@
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback } from 'react';
 import {
-  View, Text, TouchableOpacity, StyleSheet, FlatList, TextInput, Modal, Alert, Keyboard, Platform,
+  View,
+  Text,
+  TouchableOpacity,
+  StyleSheet,
+  FlatList,
+  TextInput,
+  Modal,
+  Alert,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  getGoals, createGoal, deleteGoal, toggleGoalCompleted, getStoryWordCount, WritingGoal,
+  getGoals,
+  createGoal,
+  deleteGoal,
+  toggleGoalCompleted,
+  getStoryWordCount,
+  WritingGoal,
 } from './goalService';
 import { useTheme } from '../../core/theme/ThemeContext';
 import { KeyboardSafeForm } from '../../core/ui/KeyboardSafeForm';
@@ -19,15 +33,7 @@ export default function GoalsPanel({ storyId }: { storyId: string }) {
   const [title, setTitle] = useState('');
   const [targetWords, setTargetWords] = useState('');
   const [deadline, setDeadline] = useState('');
-  const [keyboardHeight, setKeyboardHeight] = useState(0);
-
-  useEffect(() => {
-    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
-    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
-    const showSub = Keyboard.addListener(showEvent, (e) => setKeyboardHeight(e.endCoordinates?.height ?? 0));
-    const hideSub = Keyboard.addListener(hideEvent, () => setKeyboardHeight(0));
-    return () => { showSub.remove(); hideSub.remove(); };
-  }, []);
+  const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
     const [goals, wc] = await Promise.all([getGoals(storyId), getStoryWordCount(storyId)]);
@@ -35,21 +41,48 @@ export default function GoalsPanel({ storyId }: { storyId: string }) {
     setWordCount(wc);
   }, [storyId]);
 
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+  useFocusEffect(
+    useCallback(() => {
+      load();
+    }, [load])
+  );
 
-  const handleCreate = async () => {
-    if (!title.trim()) return;
-    await createGoal({
-      storyId,
-      title,
-      targetWords: targetWords ? parseInt(targetWords, 10) : undefined,
-      deadline: deadline || undefined,
-    });
+  const closeModal = () => {
     setVisible(false);
     setTitle('');
     setTargetWords('');
     setDeadline('');
-    load();
+  };
+
+  const handleCreate = async () => {
+    if (saving) return;
+    const trimmedTitle = title.trim();
+    if (!trimmedTitle) {
+      Alert.alert('Lỗi', 'Vui lòng nhập tên mục tiêu');
+      return;
+    }
+
+    const parsedTarget = targetWords.trim() ? parseInt(targetWords.trim(), 10) : undefined;
+    const validTarget =
+      parsedTarget !== undefined && Number.isFinite(parsedTarget) && parsedTarget > 0
+        ? parsedTarget
+        : undefined;
+
+    setSaving(true);
+    try {
+      await createGoal({
+        storyId,
+        title: trimmedTitle,
+        targetWords: validTarget,
+        deadline: deadline.trim() || undefined,
+      });
+      closeModal();
+      await load();
+    } catch (e: any) {
+      Alert.alert('Lỗi', e?.message || 'Không thể lưu mục tiêu');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -61,7 +94,10 @@ export default function GoalsPanel({ storyId }: { storyId: string }) {
             Hiện tại: {wordCount.toLocaleString()} chữ
           </Text>
         </View>
-        <TouchableOpacity style={[styles.addBtn, { backgroundColor: colors.primary }]} onPress={() => setVisible(true)}>
+        <TouchableOpacity
+          style={[styles.addBtn, { backgroundColor: colors.primary }]}
+          onPress={() => setVisible(true)}
+        >
           <Text style={styles.addText}>+ Mục tiêu</Text>
         </TouchableOpacity>
       </View>
@@ -69,6 +105,7 @@ export default function GoalsPanel({ storyId }: { storyId: string }) {
       <FlatList
         data={items}
         keyExtractor={(i) => i.id}
+        contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) + 16 }}
         ListEmptyComponent={
           <Text style={{ color: colors.textMuted, textAlign: 'center', marginTop: 40 }}>
             Chưa có mục tiêu nào
@@ -85,12 +122,19 @@ export default function GoalsPanel({ storyId }: { storyId: string }) {
               style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}
               onPress={async () => {
                 await toggleGoalCompleted(item.id, item.is_completed !== 1);
-                load();
+                await load();
               }}
               onLongPress={() => {
                 Alert.alert('Xóa mục tiêu', item.title, [
                   { text: 'Hủy', style: 'cancel' },
-                  { text: 'Xóa', style: 'destructive', onPress: async () => { await deleteGoal(item.id); load(); } },
+                  {
+                    text: 'Xóa',
+                    style: 'destructive',
+                    onPress: async () => {
+                      await deleteGoal(item.id);
+                      await load();
+                    },
+                  },
                 ]);
               }}
             >
@@ -99,13 +143,18 @@ export default function GoalsPanel({ storyId }: { storyId: string }) {
                   style={[
                     styles.cardTitle,
                     { color: colors.text, flex: 1 },
-                    item.is_completed === 1 && { textDecorationLine: 'line-through', color: colors.textMuted },
+                    item.is_completed === 1 && {
+                      textDecorationLine: 'line-through',
+                      color: colors.textMuted,
+                    },
                   ]}
                 >
                   {item.title}
                 </Text>
                 {item.is_completed === 1 && (
-                  <Text style={{ color: colors.primary, fontWeight: '700', fontSize: 12 }}>Hoàn thành</Text>
+                  <Text style={{ color: colors.primary, fontWeight: '700', fontSize: 12 }}>
+                    Hoàn thành
+                  </Text>
                 )}
               </View>
 
@@ -124,7 +173,12 @@ export default function GoalsPanel({ storyId }: { storyId: string }) {
 
               {progress !== null && (
                 <View style={[styles.progressBg, { backgroundColor: colors.border }]}>
-                  <View style={[styles.progressFill, { backgroundColor: colors.primary, width: `${progress}%` }]} />
+                  <View
+                    style={[
+                      styles.progressFill,
+                      { backgroundColor: colors.primary, width: `${progress}%` },
+                    ]}
+                  />
                 </View>
               )}
             </TouchableOpacity>
@@ -132,20 +186,47 @@ export default function GoalsPanel({ storyId }: { storyId: string }) {
         }}
       />
 
-      <Modal visible={visible} transparent animationType="slide" onRequestClose={() => setVisible(false)}>
-        <View style={[styles.overlay, { paddingBottom: Platform.OS === 'android' ? keyboardHeight : 0 }]}>
-          <View style={[styles.modal, { backgroundColor: colors.card, paddingBottom: Math.max(insets.bottom, 16) + 8 }]}>
-            <KeyboardSafeForm extraBottomSpace={20} autoScrollOnShow={false}>
+      <Modal
+        visible={visible}
+        transparent
+        animationType="slide"
+        onRequestClose={closeModal}
+      >
+        <KeyboardAvoidingView
+          style={[styles.overlay, { paddingTop: insets.top + 24 }]}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <View
+            style={[
+              styles.modal,
+              {
+                backgroundColor: colors.card,
+                paddingBottom: Math.max(insets.bottom, 16) + 8,
+              },
+            ]}
+          >
+            <KeyboardSafeForm
+              manageKeyboardInset={false}
+              extraBottomSpace={12}
+              autoScrollOnShow={false}
+            >
               <Text style={[styles.modalTitle, { color: colors.text }]}>Thêm mục tiêu</Text>
               <TextInput
-                style={[styles.input, { backgroundColor: colors.background, color: colors.text, borderColor: colors.border }]}
+                style={[
+                  styles.input,
+                  { backgroundColor: colors.background, color: colors.text, borderColor: colors.border },
+                ]}
                 placeholder="Tên mục tiêu"
                 placeholderTextColor={colors.textMuted}
                 value={title}
                 onChangeText={setTitle}
+                autoFocus
               />
               <TextInput
-                style={[styles.input, { backgroundColor: colors.background, color: colors.text, borderColor: colors.border }]}
+                style={[
+                  styles.input,
+                  { backgroundColor: colors.background, color: colors.text, borderColor: colors.border },
+                ]}
                 placeholder="Số chữ mục tiêu (vd: 50000)"
                 placeholderTextColor={colors.textMuted}
                 value={targetWords}
@@ -153,23 +234,40 @@ export default function GoalsPanel({ storyId }: { storyId: string }) {
                 keyboardType="number-pad"
               />
               <TextInput
-                style={[styles.input, { backgroundColor: colors.background, color: colors.text, borderColor: colors.border }]}
+                style={[
+                  styles.input,
+                  { backgroundColor: colors.background, color: colors.text, borderColor: colors.border },
+                ]}
                 placeholder="Hạn (vd: 2026-12-31)"
                 placeholderTextColor={colors.textMuted}
                 value={deadline}
                 onChangeText={setDeadline}
               />
               <View style={{ flexDirection: 'row', gap: 12 }}>
-                <TouchableOpacity style={[styles.btn, { backgroundColor: colors.border }]} onPress={() => setVisible(false)}>
+                <TouchableOpacity
+                  style={[styles.btn, { backgroundColor: colors.border }]}
+                  onPress={closeModal}
+                  disabled={saving}
+                >
                   <Text style={{ color: colors.text }}>Hủy</Text>
                 </TouchableOpacity>
-                <TouchableOpacity style={[styles.btn, { backgroundColor: colors.primary }]} onPress={handleCreate}>
-                  <Text style={{ color: '#fff', fontWeight: '700' }}>Lưu</Text>
+                <TouchableOpacity
+                  style={[
+                    styles.btn,
+                    { backgroundColor: colors.primary },
+                    saving && { opacity: 0.7 },
+                  ]}
+                  onPress={handleCreate}
+                  disabled={saving}
+                >
+                  <Text style={{ color: '#fff', fontWeight: '700' }}>
+                    {saving ? 'Đang lưu...' : 'Lưu'}
+                  </Text>
                 </TouchableOpacity>
               </View>
             </KeyboardSafeForm>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   );
@@ -186,7 +284,13 @@ const styles = StyleSheet.create({
   progressBg: { height: 6, borderRadius: 3, marginTop: 8, overflow: 'hidden' },
   progressFill: { height: 6, borderRadius: 3 },
   overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
-  modal: { borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingHorizontal: 20, paddingTop: 20, maxHeight: '88%' },
+  modal: {
+    flexShrink: 1,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    paddingHorizontal: 20,
+    paddingTop: 20,
+  },
   modalTitle: { fontSize: 18, fontWeight: '700', marginBottom: 16 },
   input: { borderRadius: 10, padding: 12, marginBottom: 12, borderWidth: 1 },
   btn: { flex: 1, padding: 14, borderRadius: 10, alignItems: 'center' },
