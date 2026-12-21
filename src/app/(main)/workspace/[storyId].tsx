@@ -112,31 +112,6 @@ export default function WorkspaceScreen() {
         {activeTab === 'ideas' && <IdeasPanel storyId={storyId} />}
         {activeTab === 'worlds' && <WorldsPanel storyId={storyId} />}
         {activeTab === 'timeline' && <TimelinePanel storyId={storyId} />}
-        {activeTab === 'locations' && (
-          <View style={styles.placeholder}>
-            <Text style={{ color: colors.textMuted }}>Địa điểm – dùng pattern TimelinePanel</Text>
-          </View>
-        )}
-        {activeTab === 'glossary' && (
-          <View style={styles.placeholder}>
-            <Text style={{ color: colors.textMuted }}>Thuật ngữ / Lore – dùng pattern TimelinePanel</Text>
-          </View>
-        )}
-        {activeTab === 'outline' && (
-          <View style={styles.placeholder}>
-            <Text style={{ color: colors.textMuted }}>Dàn ý – dùng pattern TimelinePanel</Text>
-          </View>
-        )}
-        {activeTab === 'notes' && (
-          <View style={styles.placeholder}>
-            <Text style={{ color: colors.textMuted }}>Ghi chú & Todo – dùng pattern TimelinePanel</Text>
-          </View>
-        )}
-        {activeTab === 'goals' && (
-          <View style={styles.placeholder}>
-            <Text style={{ color: colors.textMuted }}>Mục tiêu viết & Thống kê – dùng pattern TimelinePanel</Text>
-          </View>
-        )}
         {activeTab === 'locations' && <LocationsPanel storyId={storyId} />}
         {activeTab === 'glossary' && <GlossaryPanel storyId={storyId} />}
         {activeTab === 'outline' && <OutlinePanel storyId={storyId} />}
