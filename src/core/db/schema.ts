@@ -151,18 +151,3 @@ CREATE INDEX IF NOT EXISTS idx_char_rel_to ON character_relationships(to_charact
 CREATE INDEX IF NOT EXISTS idx_chapters_story ON chapters(story_id);
 CREATE INDEX IF NOT EXISTS idx_chapter_revisions_chapter ON chapter_revisions(chapter_id);
 `;
-
-/**
- * Các gợi ý nhanh trung tính khi user muốn thêm loại quan hệ.
- * Không tự động seed vào DB. User có toàn quyền thêm / sửa / xóa.
- */
-export const SUGGESTED_RELATIONSHIP_TYPES = [
-  { label: 'Gia đình', inverse_label: 'Gia đình' },
-  { label: 'Bạn bè', inverse_label: 'Bạn bè' },
-  { label: 'Đối thủ', inverse_label: 'Đối thủ' },
-  { label: 'Đồng minh', inverse_label: 'Đồng minh' },
-  { label: 'Thầy / Trò', inverse_label: 'Trò / Thầy' },
-  { label: 'Đồng nghiệp', inverse_label: 'Đồng nghiệp' },
-  { label: 'Người yêu', inverse_label: 'Người yêu' },
-  { label: 'Kẻ thù', inverse_label: 'Kẻ thù' },
-] as const;
