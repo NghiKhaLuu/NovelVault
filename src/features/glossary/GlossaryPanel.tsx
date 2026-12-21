@@ -1,0 +1,154 @@
+import React, { useState, useCallback } from 'react';
+import {
+  View, Text, TouchableOpacity, StyleSheet, FlatList, TextInput, Modal, Alert, ScrollView,
+} from 'react-native';
+import { useFocusEffect } from 'expo-router';
+import {
+  getGlossaryEntries, createGlossaryEntry, deleteGlossaryEntry,
+  GlossaryEntry, GlossaryCategory,
+} from './glossaryService';
+import { useTheme } from '../../core/theme/ThemeContext';
+
+const CATEGORIES: { value: GlossaryCategory; label: string }[] = [
+  { value: 'term', label: 'Thuật ngữ' },
+  { value: 'item', label: 'Vật phẩm' },
+  { value: 'organization', label: 'Tổ chức' },
+  { value: 'other', label: 'Khác' },
+];
+
+export default function GlossaryPanel({ storyId }: { storyId: string }) {
+  const { colors } = useTheme();
+  const [items, setItems] = useState<GlossaryEntry[]>([]);
+  const [visible, setVisible] = useState(false);
+  const [term, setTerm] = useState('');
+  const [definition, setDefinition] = useState('');
+  const [category, setCategory] = useState<GlossaryCategory>('term');
+
+  const load = useCallback(async () => {
+    setItems(await getGlossaryEntries(storyId));
+  }, [storyId]);
+
+  useFocusEffect(useCallback(() => { load(); }, [load]));
+
+  const handleCreate = async () => {
+    if (!term.trim()) return;
+    await createGlossaryEntry({ storyId, term, definition, category });
+    setVisible(false);
+    setTerm('');
+    setDefinition('');
+    setCategory('term');
+    load();
+  };
+
+  const catLabel = (c: string | null) =>
+    CATEGORIES.find((x) => x.value === c)?.label || c || 'Khác';
+
+  return (
+    <View style={{ flex: 1 }}>
+      <View style={styles.toolbar}>
+        <Text style={[styles.title, { color: colors.text }]}>Thuật ngữ / Lore</Text>
+        <TouchableOpacity style={[styles.addBtn, { backgroundColor: colors.primary }]} onPress={() => setVisible(true)}>
+          <Text style={styles.addText}>+ Thêm</Text>
+        </TouchableOpacity>
+      </View>
+
+      <FlatList
+        data={items}
+        keyExtractor={(i) => i.id}
+        ListEmptyComponent={
+          <Text style={{ color: colors.textMuted, textAlign: 'center', marginTop: 40 }}>
+            Chưa có mục nào
+          </Text>
+        }
+        renderItem={({ item }) => (
+          <TouchableOpacity
+            style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}
+            onLongPress={() => {
+              Alert.alert('Xóa', item.term, [
+                { text: 'Hủy', style: 'cancel' },
+                { text: 'Xóa', style: 'destructive', onPress: async () => { await deleteGlossaryEntry(item.id); load(); } },
+              ]);
+            }}
+          >
+            <View style={styles.cardHeader}>
+              <Text style={[styles.cardTitle, { color: colors.text }]}>{item.term}</Text>
+              <View style={[styles.badge, { backgroundColor: colors.border }]}>
+                <Text style={{ color: colors.textSecondary, fontSize: 11 }}>{catLabel(item.category)}</Text>
+              </View>
+            </View>
+            {item.definition ? (
+              <Text style={{ color: colors.textSecondary, fontSize: 13 }} numberOfLines={3}>
+                {item.definition}
+              </Text>
+            ) : null}
+          </TouchableOpacity>
+        )}
+      />
+
+      <Modal visible={visible} transparent animationType="slide">
+        <View style={styles.overlay}>
+          <View style={[styles.modal, { backgroundColor: colors.card }]}>
+            <Text style={[styles.modalTitle, { color: colors.text }]}>Thêm mục</Text>
+            <TextInput
+              style={[styles.input, { backgroundColor: colors.background, color: colors.text, borderColor: colors.border }]}
+              placeholder="Tên / Thuật ngữ"
+              placeholderTextColor={colors.textMuted}
+              value={term}
+              onChangeText={setTerm}
+            />
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
+              {CATEGORIES.map((c) => (
+                <TouchableOpacity
+                  key={c.value}
+                  style={[
+                    styles.chip,
+                    { borderColor: colors.border, backgroundColor: colors.background },
+                    category === c.value && { backgroundColor: colors.primary, borderColor: colors.primary },
+                  ]}
+                  onPress={() => setCategory(c.value)}
+                >
+                  <Text style={{ color: category === c.value ? '#fff' : colors.textSecondary, fontSize: 13 }}>
+                    {c.label}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+            <TextInput
+              style={[styles.input, { backgroundColor: colors.background, color: colors.text, borderColor: colors.border, minHeight: 90 }]}
+              placeholder="Định nghĩa / Mô tả"
+              placeholderTextColor={colors.textMuted}
+              value={definition}
+              onChangeText={setDefinition}
+              multiline
+            />
+            <View style={{ flexDirection: 'row', gap: 12 }}>
+              <TouchableOpacity style={[styles.btn, { backgroundColor: colors.border }]} onPress={() => setVisible(false)}>
+                <Text style={{ color: colors.text }}>Hủy</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[styles.btn, { backgroundColor: colors.primary }]} onPress={handleCreate}>
+                <Text style={{ color: '#fff', fontWeight: '700' }}>Lưu</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  toolbar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
+  title: { fontSize: 18, fontWeight: '700' },
+  addBtn: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8 },
+  addText: { color: '#fff', fontWeight: '700', fontSize: 13 },
+  card: { padding: 14, borderRadius: 12, marginBottom: 10, borderWidth: 1 },
+  cardHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4 },
+  cardTitle: { fontSize: 15, fontWeight: '700', flex: 1 },
+  badge: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6 },
+  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
+  modal: { borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20 },
+  modalTitle: { fontSize: 18, fontWeight: '700', marginBottom: 16 },
+  input: { borderRadius: 10, padding: 12, marginBottom: 12, borderWidth: 1 },
+  chip: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 16, marginRight: 8, borderWidth: 1 },
+  btn: { flex: 1, padding: 14, borderRadius: 10, alignItems: 'center' },
+});

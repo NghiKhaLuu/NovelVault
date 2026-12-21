@@ -70,31 +70,134 @@ async function migrateToV2(db: SQLiteDatabase): Promise<void> {
  * Chạy migration an toàn.
  * @param userId dùng để tạo snapshot trước khi nâng schema
  */
+async function migrateToV3(db: SQLiteDatabase): Promise<void> {
+  // Timeline / Sự kiện
+  await db.execAsync(`
+    CREATE TABLE IF NOT EXISTS timeline_events (
+      id TEXT PRIMARY KEY NOT NULL,
+      story_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      description TEXT,
+      event_date TEXT,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      related_character_ids_json TEXT,
+      related_location_id TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY (story_id) REFERENCES stories(id) ON DELETE CASCADE
+    );
+  `);
+
+  // Địa điểm / Bối cảnh
+  await db.execAsync(`
+    CREATE TABLE IF NOT EXISTS locations (
+      id TEXT PRIMARY KEY NOT NULL,
+      story_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      description TEXT,
+      details_json TEXT,
+      parent_location_id TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY (story_id) REFERENCES stories(id) ON DELETE CASCADE
+    );
+  `);
+
+  // Glossary / Lore (vật phẩm, tổ chức, thuật ngữ)
+  await db.execAsync(`
+    CREATE TABLE IF NOT EXISTS glossary_entries (
+      id TEXT PRIMARY KEY NOT NULL,
+      story_id TEXT NOT NULL,
+      term TEXT NOT NULL,
+      category TEXT, -- item | organization | term | other
+      definition TEXT,
+      details_json TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY (story_id) REFERENCES stories(id) ON DELETE CASCADE
+    );
+  `);
+
+  // Dàn ý / Arcs
+  await db.execAsync(`
+    CREATE TABLE IF NOT EXISTS outline_items (
+      id TEXT PRIMARY KEY NOT NULL,
+      story_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      content TEXT,
+      parent_id TEXT,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      status TEXT DEFAULT 'planned',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY (story_id) REFERENCES stories(id) ON DELETE CASCADE
+    );
+  `);
+
+  // Ghi chú & Todo
+  await db.execAsync(`
+    CREATE TABLE IF NOT EXISTS notes (
+      id TEXT PRIMARY KEY NOT NULL,
+      story_id TEXT NOT NULL,
+      title TEXT,
+      content TEXT NOT NULL,
+      is_todo INTEGER NOT NULL DEFAULT 0,
+      is_done INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY (story_id) REFERENCES stories(id) ON DELETE CASCADE
+    );
+  `);
+
+  // Mục tiêu viết
+  await db.execAsync(`
+    CREATE TABLE IF NOT EXISTS writing_goals (
+      id TEXT PRIMARY KEY NOT NULL,
+      story_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      target_words INTEGER,
+      deadline TEXT,
+      is_completed INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY (story_id) REFERENCES stories(id) ON DELETE CASCADE
+    );
+  `);
+
+  // Indexes
+  await db.execAsync(`
+    CREATE INDEX IF NOT EXISTS idx_timeline_story ON timeline_events(story_id);
+    CREATE INDEX IF NOT EXISTS idx_locations_story ON locations(story_id);
+    CREATE INDEX IF NOT EXISTS idx_glossary_story ON glossary_entries(story_id);
+    CREATE INDEX IF NOT EXISTS idx_outline_story ON outline_items(story_id);
+    CREATE INDEX IF NOT EXISTS idx_notes_story ON notes(story_id);
+    CREATE INDEX IF NOT EXISTS idx_goals_story ON writing_goals(story_id);
+  `);
+
+  await setVersion(db, 3);
+  console.log('[migration] Migrated to v3 successfully');
+}
+
 export async function runMigrations(
   db: SQLiteDatabase,
   userId?: string
 ): Promise<void> {
   const current = await getCurrentVersion(db);
 
-  if (current >= CURRENT_SCHEMA_VERSION) {
-    return;
-  }
+  if (current >= CURRENT_SCHEMA_VERSION) return;
 
-  // ★ Backup local trước khi đụng vào schema
   if (userId && current > 0) {
     await createLocalDbSnapshot(userId, current);
   }
 
-  // Đảm bảo các bảng gốc tồn tại (với DB hoàn toàn mới)
   if (current < 1) {
     await db.execAsync(CREATE_TABLES_SQL);
     await setVersion(db, 1);
   }
-
   if (current < 2) {
     await migrateToV2(db);
   }
-
-  // Sau này thêm:
-  // if (current < 3) await migrateToV3(db);
+  if (current < 3) {
+    await migrateToV3(db);
+  }
 }

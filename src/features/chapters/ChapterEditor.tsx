@@ -37,6 +37,8 @@ export default function ChapterEditor({
     const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
     const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+    const [companionOpen, setCompanionOpen] = useState(false);
+
     const [selection, setSelection] = useState<{ start: number; end: number }>({
         start: 0,
         end: 0,
@@ -143,8 +145,8 @@ export default function ChapterEditor({
         >
             {/* Header */}
             <View style={styles.header}>
-                <TouchableOpacity onPress={onClose}>
-                    <Text style={styles.back}>← Danh sách</Text>
+                <TouchableOpacity onPress={() => setCompanionOpen(true)}>
+                    <Text style={{ color: '#60a5fa', fontWeight: '600', marginRight: 12 }}>Trợ lý</Text>
                 </TouchableOpacity>
                 <View style={styles.headerRight}>
                     {saving ? (
