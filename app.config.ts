@@ -10,7 +10,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   slug: 'novel-vault',
   version: '1.0.0',
   orientation: 'portrait',
-  icon: './assets/images/icon.png',
+  icon: './assets/images/adaptive-icon.png',
   scheme: 'novelvault',
   userInterfaceStyle: 'automatic',
   ios: {

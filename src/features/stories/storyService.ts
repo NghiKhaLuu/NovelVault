@@ -1,7 +1,21 @@
-import * as Crypto from 'expo-crypto';
+import { generateId } from '../../core/id';
 import { getCurrentVault, seedDefaultRelationshipTypes } from '../../core/db/vaultManager';
-import { Story, CoverConfig } from '../../shared/types/story';
-import { StoryStatus } from '../../shared/types';
+import { CoverConfig, StoryStatus } from '../../shared/types';
+
+export interface Story {
+  id: string;
+  title: string;
+  description: string | null;
+  genre: string | null;
+  status: StoryStatus;
+  cover_uri: string | null;
+  cover_config_json: string | null;
+  word_count_cache: number;
+  chapter_count_cache: number;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+}
 
 export async function createStory(params: {
   title: string;
@@ -12,7 +26,7 @@ export async function createStory(params: {
   coverConfig?: CoverConfig | null;
 }): Promise<Story> {
   const db = getCurrentVault();
-  const id = Crypto.randomUUID();
+  const id = generateId();
   const now = new Date().toISOString();
 
   const coverConfigJson = params.coverConfig
@@ -37,20 +51,15 @@ export async function createStory(params: {
     ]
   );
 
-  // Seed relationship types mặc định cho story mới
+  // Không còn seed relationship types cứng
   await seedDefaultRelationshipTypes(db, id);
 
-  // Tạo book_settings mặc định
-  await db.runAsync(
-    `INSERT INTO book_settings (story_id) VALUES (?)`,
-    [id]
-  );
+  await db.runAsync(`INSERT INTO book_settings (story_id) VALUES (?)`, [id]);
 
   const story = await db.getFirstAsync<Story>(
     'SELECT * FROM stories WHERE id = ?',
     [id]
   );
-
   if (!story) throw new Error('Không thể tạo truyện');
   return story;
 }
@@ -74,8 +83,8 @@ export async function updateStory(
   id: string,
   updates: Partial<{
     title: string;
-    description: string;
-    genre: string;
+    description: string | null;
+    genre: string | null;
     status: StoryStatus;
     cover_uri: string | null;
     cover_config_json: string | null;

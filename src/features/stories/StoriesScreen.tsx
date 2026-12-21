@@ -14,11 +14,13 @@ import { useAuth } from '../auth/AuthContext';
 import { getStories, softDeleteStory } from './storyService';
 import { Story } from '../../shared/types/story';
 import { STORY_STATUSES } from '../../shared/types/story';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 export default function StoriesScreen() {
   const { session, logout, refreshStoryCount } = useAuth();
   const [stories, setStories] = useState<Story[]>([]);
   const [refreshing, setRefreshing] = useState(false);
+  const insets = useSafeAreaInsets();
 
   const loadStories = useCallback(async () => {
     try {
@@ -67,7 +69,7 @@ export default function StoriesScreen() {
     return (
       <TouchableOpacity
         style={styles.card}
-        onPress={() => router.push(`/(main)/workspace/${item.id}` as never)}
+        onPress={() => router.push(`/(main)/workspace/${item.id}`)}
         onLongPress={() => handleDelete(item)}
         activeOpacity={0.85}
       >
@@ -93,6 +95,15 @@ export default function StoriesScreen() {
           <Text style={styles.stats}>
             {item.chapter_count_cache} chương • {item.word_count_cache.toLocaleString()} chữ
           </Text>
+
+          {/* Nút Sửa */}
+          <TouchableOpacity
+            style={styles.editBtn}
+            onPress={() => router.push(`/(main)/stories/edit/${item.id}` as never)}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Text style={styles.editBtnText}>Sửa thông tin / Bìa</Text>
+          </TouchableOpacity>
         </View>
       </TouchableOpacity>
     );
@@ -100,7 +111,7 @@ export default function StoriesScreen() {
 
   return (
     <View style={styles.container}>
-      <View style={styles.header}>
+      <View style={[styles.header, { paddingTop: insets.top + 16 }]}>
         <View>
           <Text style={styles.headerTitle}>Tủ sách</Text>
           <Text style={styles.headerSub}>
@@ -196,4 +207,17 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 4 },
   },
   fabText: { fontSize: 32, color: '#fff', marginTop: -2 },
+  editBtn: {
+    marginTop: 8,
+    alignSelf: 'flex-start',
+    paddingVertical: 4,
+    paddingHorizontal: 8,
+    backgroundColor: '#334155',
+    borderRadius: 6,
+  },
+  editBtnText: {
+    color: '#94a3b8',
+    fontSize: 12,
+    fontWeight: '600',
+  },
 });

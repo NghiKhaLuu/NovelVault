@@ -1,0 +1,284 @@
+import React, { useState, useEffect } from 'react';
+import {
+  View,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  StyleSheet,
+  ScrollView,
+  ActivityIndicator,
+  Image,
+  Alert,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useAuth } from '../auth/AuthContext';
+import {
+  getStoryById,
+  updateStory,
+  parseCoverConfig,
+  Story,
+} from './storyService';
+import CoverEditor from './CoverEditor';
+import { GENRES, STORY_STATUSES } from '../../shared/types/story';
+import { CoverConfig, StoryStatus } from '../../shared/types';
+import SafeHeader from '../../shared/components/SafeHeader';
+
+export default function EditStoryScreen() {
+  const { storyId } = useLocalSearchParams<{ storyId: string }>();
+  const { session } = useAuth();
+  const insets = useSafeAreaInsets();
+
+  const [story, setStory] = useState<Story | null>(null);
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [genre, setGenre] = useState<string | null>(null);
+  const [status, setStatus] = useState<StoryStatus>('draft');
+  const [coverUri, setCoverUri] = useState<string | null>(null);
+  const [coverConfig, setCoverConfig] = useState<CoverConfig | null>(null);
+  const [showCoverEditor, setShowCoverEditor] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!storyId) return;
+    (async () => {
+      const s = await getStoryById(storyId);
+      if (s) {
+        setStory(s);
+        setTitle(s.title);
+        setDescription(s.description || '');
+        setGenre(s.genre);
+        setStatus(s.status);
+        setCoverUri(s.cover_uri);
+        setCoverConfig(parseCoverConfig(s.cover_config_json));
+      }
+      setLoading(false);
+    })();
+  }, [storyId]);
+
+  const handleSave = async () => {
+    if (!title.trim()) {
+      Alert.alert('Lỗi', 'Tên truyện không được để trống');
+      return;
+    }
+    if (!storyId) return;
+
+    setSaving(true);
+    try {
+      await updateStory(storyId, {
+        title: title.trim(),
+        description: description.trim() || null,
+        genre: genre,
+        status,
+        cover_uri: coverUri,
+        cover_config_json: coverConfig ? JSON.stringify(coverConfig) : null,
+      });
+      Alert.alert('Thành công', 'Đã cập nhật thông tin truyện', [
+        { text: 'OK', onPress: () => router.back() },
+      ]);
+    } catch (e: any) {
+      Alert.alert('Lỗi', e.message || 'Không thể lưu');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <View style={[styles.container, styles.center]}>
+        <ActivityIndicator size="large" color="#3b82f6" />
+      </View>
+    );
+  }
+
+  if (showCoverEditor) {
+    return (
+      <CoverEditor
+        initialUri={coverUri}
+        initialConfig={coverConfig ?? undefined}
+        title={title}
+        authorName={session?.displayName || 'Tác giả'}
+        onSave={(uri, config) => {
+          setCoverUri(uri);
+          setCoverConfig(config);
+          setShowCoverEditor(false);
+        }}
+        onCancel={() => setShowCoverEditor(false)}
+      />
+    );
+  }
+
+  return (
+    <View style={styles.container}>
+      <SafeHeader
+        title="Sửa thông tin truyện"
+        onBack={() => router.back()}
+        backLabel="← Hủy"
+        right={
+          <TouchableOpacity onPress={handleSave} disabled={saving}>
+            <Text style={styles.saveHeader}>{saving ? '…' : 'Lưu'}</Text>
+          </TouchableOpacity>
+        }
+      />
+
+      <ScrollView
+        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 40 }]}
+        keyboardShouldPersistTaps="handled"
+      >
+        {/* Cover */}
+        <TouchableOpacity
+          style={styles.coverPreview}
+          onPress={() => setShowCoverEditor(true)}
+          activeOpacity={0.85}
+        >
+          {coverUri ? (
+            <Image source={{ uri: coverUri }} style={styles.coverImage} />
+          ) : (
+            <View style={styles.coverPlaceholder}>
+              <Text style={styles.coverPlaceholderText}>+ Đổi ảnh bìa</Text>
+            </View>
+          )}
+        </TouchableOpacity>
+        <Text style={styles.coverHint}>Chạm để chỉnh sửa ảnh bìa</Text>
+
+        <Text style={styles.label}>Tên truyện *</Text>
+        <TextInput
+          style={styles.input}
+          value={title}
+          onChangeText={setTitle}
+          placeholder="Tên truyện"
+          placeholderTextColor="#64748b"
+          maxLength={120}
+        />
+
+        <Text style={styles.label}>Mô tả / Tóm tắt</Text>
+        <TextInput
+          style={[styles.input, styles.textArea]}
+          value={description}
+          onChangeText={setDescription}
+          placeholder="Tóm tắt ngắn..."
+          placeholderTextColor="#64748b"
+          multiline
+          textAlignVertical="top"
+        />
+
+        <Text style={styles.label}>Thể loại</Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
+          {GENRES.map((g) => (
+            <TouchableOpacity
+              key={g}
+              style={[styles.chip, genre === g && styles.chipActive]}
+              onPress={() => setGenre(genre === g ? null : g)}
+            >
+              <Text style={[styles.chipText, genre === g && styles.chipTextActive]}>{g}</Text>
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+
+        <Text style={styles.label}>Trạng thái</Text>
+        <View style={styles.statusRow}>
+          {STORY_STATUSES.map((s) => (
+            <TouchableOpacity
+              key={s.value}
+              style={[styles.statusChip, status === s.value && styles.statusChipActive]}
+              onPress={() => setStatus(s.value)}
+            >
+              <Text style={[styles.statusText, status === s.value && styles.statusTextActive]}>
+                {s.label}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+
+        <TouchableOpacity
+          style={[styles.saveBtn, saving && { opacity: 0.7 }]}
+          onPress={handleSave}
+          disabled={saving}
+        >
+          {saving ? (
+            <ActivityIndicator color="#fff" />
+          ) : (
+            <Text style={styles.saveBtnText}>Lưu thay đổi</Text>
+          )}
+        </TouchableOpacity>
+      </ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: '#0f172a' },
+  center: { justifyContent: 'center', alignItems: 'center' },
+  content: { padding: 20 },
+  saveHeader: { color: '#60a5fa', fontSize: 16, fontWeight: '700' },
+  coverPreview: {
+    width: 140,
+    height: 210,
+    borderRadius: 8,
+    overflow: 'hidden',
+    alignSelf: 'center',
+    borderWidth: 1,
+    borderColor: '#334155',
+  },
+  coverImage: { width: '100%', height: '100%' },
+  coverPlaceholder: {
+    flex: 1,
+    backgroundColor: '#1e293b',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  coverPlaceholderText: { color: '#94a3b8', fontSize: 14, fontWeight: '600' },
+  coverHint: {
+    textAlign: 'center',
+    color: '#64748b',
+    fontSize: 12,
+    marginTop: 8,
+    marginBottom: 20,
+  },
+  label: { fontSize: 14, fontWeight: '600', color: '#cbd5e1', marginBottom: 8 },
+  input: {
+    backgroundColor: '#1e293b',
+    borderRadius: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    fontSize: 16,
+    color: '#f1f5f9',
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: '#334155',
+  },
+  textArea: { minHeight: 100, paddingTop: 14 },
+  chipRow: { marginBottom: 16, maxHeight: 40 },
+  chip: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 20,
+    backgroundColor: '#1e293b',
+    marginRight: 8,
+    borderWidth: 1,
+    borderColor: '#334155',
+  },
+  chipActive: { backgroundColor: '#3b82f6', borderColor: '#3b82f6' },
+  chipText: { color: '#94a3b8', fontSize: 13, fontWeight: '600' },
+  chipTextActive: { color: '#fff' },
+  statusRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 24 },
+  statusChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 8,
+    backgroundColor: '#1e293b',
+    borderWidth: 1,
+    borderColor: '#334155',
+  },
+  statusChipActive: { backgroundColor: '#1d4ed8', borderColor: '#3b82f6' },
+  statusText: { color: '#94a3b8', fontSize: 13, fontWeight: '600' },
+  statusTextActive: { color: '#fff' },
+  saveBtn: {
+    backgroundColor: '#3b82f6',
+    borderRadius: 12,
+    paddingVertical: 16,
+    alignItems: 'center',
+  },
+  saveBtnText: { color: '#fff', fontSize: 16, fontWeight: '700' },
+});
