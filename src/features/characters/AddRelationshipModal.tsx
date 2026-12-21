@@ -61,14 +61,6 @@ export default function AddRelationshipModal({
     [relationshipTypes, selectedTypeId]
   );
 
-  const effectiveInverseLabel = useMemo(() => {
-    const draft = inverseDraft.trim();
-    if (draft) return draft;
-    return selectedType?.inverse_label?.trim() || '';
-  }, [inverseDraft, selectedType]);
-
-  const hasInverseLabel = Boolean(effectiveInverseLabel);
-
   const isAlreadyBidirectional = useMemo(
     () => (selectedToId ? existingBidirectionalTargetIds.includes(selectedToId) : false),
     [selectedToId, existingBidirectionalTargetIds]
@@ -79,6 +71,42 @@ export default function AddRelationshipModal({
     [selectedToId, reverseOneWayTargetIds]
   );
 
+  const biSwitchDisabled = isReverseOneWayLocked || isAlreadyBidirectional;
+
+  const effectiveInverseLabel = useMemo(() => {
+    if (isBidirectional) return '';
+    const draft = inverseDraft.trim();
+    if (draft) return draft;
+    return selectedType?.inverse_label?.trim() || '';
+  }, [isBidirectional, inverseDraft, selectedType]);
+
+  const hasInverseLabel = Boolean(effectiveInverseLabel);
+
+  const inverseSuggestions = useMemo(() => {
+    if (!selectedType) return [];
+    const currentLabel = selectedType.label.trim().toLowerCase();
+    const currentInverse = inverseDraft.trim().toLowerCase();
+    const seen = new Set<string>();
+    const list: string[] = [];
+
+    const pushCandidate = (raw?: string | null) => {
+      const val = raw?.trim();
+      if (!val) return;
+      const key = val.toLowerCase();
+      if (key === currentLabel || key === currentInverse || seen.has(key)) return;
+      seen.add(key);
+      list.push(val);
+    };
+
+    pushCandidate(selectedType.inverse_label);
+    for (const rt of relationshipTypes) {
+      pushCandidate(rt.label);
+      pushCandidate(rt.inverse_label);
+    }
+
+    return list.slice(0, 12);
+  }, [selectedType, inverseDraft, relationshipTypes]);
+
   useEffect(() => {
     if (!selectedType) {
       setInverseDraft('');
@@ -87,9 +115,7 @@ export default function AddRelationshipModal({
     const inv = selectedType.inverse_label?.trim() ?? '';
     setInverseDraft(inv);
     setAsPrimaryRole(true);
-    if (inv) {
-      setIsBidirectional(false);
-    } else if (isReverseOneWayLocked || isAlreadyBidirectional) {
+    if (inv || isReverseOneWayLocked || isAlreadyBidirectional) {
       setIsBidirectional(false);
     }
   }, [selectedType, isReverseOneWayLocked, isAlreadyBidirectional]);
@@ -130,6 +156,15 @@ export default function AddRelationshipModal({
     onClose();
   };
 
+  const handleToggleBidirectional = (next: boolean) => {
+    if (biSwitchDisabled) return;
+    setIsBidirectional(next);
+    if (next) {
+      setInverseDraft('');
+      setAsPrimaryRole(true);
+    }
+  };
+
   const handleSaveInverse = async () => {
     if (!selectedType || !onUpdateTypeInverse || savingInverse) return;
     setSavingInverse(true);
@@ -164,14 +199,13 @@ export default function AddRelationshipModal({
 
     setLoading(true);
     try {
-      const finalBidirectional =
-        hasInverseLabel || isReverseOneWayLocked ? false : isBidirectional;
+      const finalBidirectional = isReverseOneWayLocked ? false : isBidirectional;
 
       await onAdd({
         toCharacterId: selectedToId,
         relationshipTypeId: selectedTypeId,
         isBidirectional: finalBidirectional,
-        asPrimaryRole: hasInverseLabel ? asPrimaryRole : true,
+        asPrimaryRole: !finalBidirectional && hasInverseLabel ? asPrimaryRole : true,
         note: note.trim() || undefined,
       });
       resetAndClose();
@@ -182,9 +216,6 @@ export default function AddRelationshipModal({
     }
   };
 
-  const biSwitchDisabled = hasInverseLabel || isReverseOneWayLocked || isAlreadyBidirectional;
-
-  const fromRole = asPrimaryRole ? selectedType?.label : effectiveInverseLabel;
   const toRole = asPrimaryRole ? effectiveInverseLabel : selectedType?.label;
 
   return (
@@ -283,10 +314,23 @@ export default function AddRelationshipModal({
             </ScrollView>
 
             {selectedType && (
+              <View style={styles.bidirectionalRow}>
+                <Text style={styles.bidirectionalLabel}>Đồng bộ 2 chiều (song phương)</Text>
+                <Switch
+                  value={biSwitchDisabled ? false : isBidirectional}
+                  disabled={biSwitchDisabled}
+                  onValueChange={handleToggleBidirectional}
+                  trackColor={{ false: '#334155', true: '#3b82f6' }}
+                  thumbColor="#f8fafc"
+                />
+              </View>
+            )}
+
+            {selectedType && !isBidirectional && (
               <View style={styles.roleBox}>
                 <View style={styles.inverseHeaderRow}>
                   <Text style={styles.label}>
-                    Cặp: {selectedType.label} ↔ {effectiveInverseLabel || 'Chưa đặt'}
+                    Quan hệ đơn lẻ ({fromCharacter.name} → {targetName})
                   </Text>
                   {onUpdateTypeInverse && (
                     <TouchableOpacity
@@ -302,20 +346,37 @@ export default function AddRelationshipModal({
                 </View>
 
                 <Text style={styles.subLabel}>
-                  Nhãn chiều ngược lại (cho {targetName} → {fromCharacter.name})
+                  Chọn nhanh nhãn ngược từ danh sách có sẵn (tùy chọn)
                 </Text>
+                {inverseSuggestions.length > 0 && (
+                  <ScrollView
+                    horizontal
+                    nestedScrollEnabled
+                    keyboardShouldPersistTaps="handled"
+                    showsHorizontalScrollIndicator={false}
+                    style={styles.suggestRow}
+                  >
+                    {inverseSuggestions.map((label) => (
+                      <TouchableOpacity
+                        key={label}
+                        style={styles.suggestChip}
+                        onPress={() => setInverseDraft(label)}
+                      >
+                        <Text style={styles.suggestText}>{label}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </ScrollView>
+                )}
+
                 <TextInput
                   style={[styles.input, styles.compactInput]}
-                  placeholder="Vd: Đồ đệ, Đệ tử..."
+                  placeholder="Hoặc sửa nhãn ngược (để trống = đơn lẻ)"
                   placeholderTextColor="#64748b"
                   value={inverseDraft}
-                  onChangeText={(text) => {
-                    setInverseDraft(text);
-                    if (text.trim()) setIsBidirectional(false);
-                  }}
+                  onChangeText={setInverseDraft}
                 />
 
-                {hasInverseLabel && (
+                {hasInverseLabel ? (
                   <>
                     <Text style={styles.label}>Xác nhận chiều quan hệ</Text>
                     <View style={styles.roleChoicesCol}>
@@ -350,30 +411,22 @@ export default function AddRelationshipModal({
                       </Text>
                     )}
                   </>
+                ) : (
+                  <Text style={styles.hint}>
+                    Đang tạo quan hệ đơn lẻ: {fromCharacter.name} ({selectedType.label}) → {targetName}.
+                  </Text>
                 )}
               </View>
             )}
 
-            {selectedType && !hasInverseLabel && (
-              <>
-                <View style={styles.bidirectionalRow}>
-                  <Text style={styles.bidirectionalLabel}>Đồng bộ 2 chiều</Text>
-                  <Switch
-                    value={biSwitchDisabled ? false : isBidirectional}
-                    disabled={biSwitchDisabled}
-                    onValueChange={setIsBidirectional}
-                    trackColor={{ false: '#334155', true: '#3b82f6' }}
-                    thumbColor="#f8fafc"
-                  />
-                </View>
-                <Text style={styles.hint}>
-                  {isAlreadyBidirectional
-                    ? 'Hai nhân vật đã có quan hệ đối xứng.'
-                    : isReverseOneWayLocked
-                      ? 'Đã khóa 2 chiều vì đối tượng này đang có quan hệ 1 chiều trỏ về nhân vật hiện tại.'
-                      : 'Tắt (mặc định): chỉ tạo 1 chiều A → B. Bật: quan hệ đối xứng 2 bên. Hoặc nhập nhãn ngược ở trên để tạo cặp có chiều.'}
-                </Text>
-              </>
+            {selectedType && isBidirectional && (
+              <Text style={styles.hint}>
+                {isAlreadyBidirectional
+                  ? 'Hai nhân vật đã có quan hệ đối xứng.'
+                  : isReverseOneWayLocked
+                    ? 'Đã khóa 2 chiều vì đối tượng này đang có quan hệ 1 chiều trỏ về nhân vật hiện tại.'
+                    : `Quan hệ song phương: ${fromCharacter.name} ↔ ${targetName} (${selectedType.label}).`}
+              </Text>
             )}
 
             <TextInput
@@ -385,7 +438,7 @@ export default function AddRelationshipModal({
             />
 
             <View style={styles.actions}>
-              <TouchableOpacity style={styles.cancelBtn} onPress={resetAndClose}>
+              <TouchableOpacity style={styles.cancelBtn} onPress={resetAndClose} disabled={loading}>
                 <Text style={styles.cancelText}>Hủy</Text>
               </TouchableOpacity>
               <TouchableOpacity
@@ -466,6 +519,17 @@ const styles = StyleSheet.create({
   typeChipActive: { backgroundColor: '#3b82f6', borderColor: '#3b82f6' },
   typeText: { color: '#94a3b8', fontSize: 12, fontWeight: '600' },
   typeTextActive: { color: '#fff' },
+  suggestRow: { maxHeight: 36, marginBottom: 8 },
+  suggestChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 12,
+    backgroundColor: '#1e293b',
+    marginRight: 8,
+    borderWidth: 1,
+    borderColor: '#475569',
+  },
+  suggestText: { color: '#cbd5e1', fontSize: 12, fontWeight: '600' },
   roleBox: {
     backgroundColor: '#0f172a',
     borderRadius: 12,
@@ -528,7 +592,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 4,
+    marginBottom: 8,
   },
   bidirectionalLabel: { color: '#e2e8f0', fontSize: 15, fontWeight: '600' },
   hint: { color: '#94a3b8', fontSize: 12, marginBottom: 12, lineHeight: 17 },
