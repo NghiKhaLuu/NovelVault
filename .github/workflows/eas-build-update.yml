@@ -17,7 +17,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - name: Install dependencies
@@ -26,7 +26,8 @@ jobs:
       - name: Publish OTA Update (preview)
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-        run: npx --yes eas-cli@latest update --branch preview --message "OTA update from GitHub Actions - ${{ github.sha }}" --non-interactive
+          CI: "1"
+        run: npx --yes eas-cli@latest update --branch preview --platform android --message "OTA update from GitHub Actions - ${{ github.sha }}"
 
   build-apk:
     name: Build Preview APK
@@ -39,7 +40,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - name: Install dependencies
@@ -48,4 +49,5 @@ jobs:
       - name: Build APK (preview profile)
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          CI: "1"
         run: npx --yes eas-cli@latest build --platform android --profile preview --non-interactive --no-wait
