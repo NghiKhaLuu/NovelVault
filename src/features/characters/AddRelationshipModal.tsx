@@ -21,12 +21,16 @@ interface Props {
   fromCharacter: Character;
   allCharacters: Character[];
   relationshipTypes: RelationshipType[];
-  /** Truyền vào nếu đối tượng đang chọn đã có quan hệ 1 chiều trỏ ngược về fromCharacter */
+  /** ID đối tượng đã có quan hệ 1 chiều trỏ ngược về fromCharacter */
   reverseOneWayTargetIds?: string[];
+  /** ID đối tượng đã có quan hệ 2 chiều với fromCharacter */
+  existingBidirectionalTargetIds?: string[];
   onAdd: (params: {
     toCharacterId: string;
     relationshipTypeId: string;
     isBidirectional: boolean;
+    /** true = fromCharacter giữ nhãn chính; false = fromCharacter giữ nhãn ngược (inverse_label) */
+    asPrimaryRole?: boolean;
     note?: string;
   }) => Promise<void>;
   onClose: () => void;
@@ -38,6 +42,7 @@ export default function AddRelationshipModal({
   allCharacters,
   relationshipTypes,
   reverseOneWayTargetIds = [],
+  existingBidirectionalTargetIds = [],
   onAdd,
   onClose,
 }: Props) {
@@ -45,10 +50,23 @@ export default function AddRelationshipModal({
   const [search, setSearch] = useState('');
   const [selectedToId, setSelectedToId] = useState<string | null>(null);
   const [selectedTypeId, setSelectedTypeId] = useState<string | null>(null);
-  const [isBidirectional, setIsBidirectional] = useState(true);
+  const [asPrimaryRole, setAsPrimaryRole] = useState(true);
+  const [isBidirectional, setIsBidirectional] = useState(false);
   const [note, setNote] = useState('');
   const [loading, setLoading] = useState(false);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
+
+  const selectedType = useMemo(
+    () => relationshipTypes.find((t) => t.id === selectedTypeId) ?? null,
+    [relationshipTypes, selectedTypeId]
+  );
+
+  const hasInverseLabel = Boolean(selectedType?.inverse_label?.trim());
+
+  const isAlreadyBidirectional = useMemo(
+    () => (selectedToId ? existingBidirectionalTargetIds.includes(selectedToId) : false),
+    [selectedToId, existingBidirectionalTargetIds]
+  );
 
   const isReverseOneWayLocked = useMemo(
     () => (selectedToId ? reverseOneWayTargetIds.includes(selectedToId) : false),
@@ -56,10 +74,15 @@ export default function AddRelationshipModal({
   );
 
   useEffect(() => {
-    if (isReverseOneWayLocked) {
+    if (!selectedType) return;
+    if (hasInverseLabel) {
+      // Quan hệ có cặp đối ứng (Sư phụ / Đệ tử): mặc định 1 chiều có chiều vai trò, không bật đồng bộ 2 chiều
+      setIsBidirectional(false);
+      setAsPrimaryRole(true);
+    } else if (isReverseOneWayLocked || isAlreadyBidirectional) {
       setIsBidirectional(false);
     }
-  }, [isReverseOneWayLocked]);
+  }, [selectedType, hasInverseLabel, isReverseOneWayLocked, isAlreadyBidirectional]);
 
   useEffect(() => {
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
@@ -96,10 +119,16 @@ export default function AddRelationshipModal({
       });
   }, [allCharacters, fromCharacter.id, search]);
 
+  const selectedTarget = useMemo(
+    () => allCharacters.find((c) => c.id === selectedToId) ?? null,
+    [allCharacters, selectedToId]
+  );
+
   const resetAndClose = () => {
     setSelectedToId(null);
     setSelectedTypeId(null);
-    setIsBidirectional(true);
+    setAsPrimaryRole(true);
+    setIsBidirectional(false);
     setNote('');
     setSearch('');
     onClose();
@@ -114,13 +143,24 @@ export default function AddRelationshipModal({
       Alert.alert('Lỗi', 'Vui lòng chọn loại quan hệ');
       return;
     }
+    if (isAlreadyBidirectional) {
+      Alert.alert(
+        'Đã có quan hệ 2 chiều',
+        'Hai nhân vật này đã có quan hệ đối xứng. Hãy xóa quan hệ cũ trước nếu muốn đổi.'
+      );
+      return;
+    }
 
     setLoading(true);
     try {
+      const finalBidirectional =
+        hasInverseLabel || isReverseOneWayLocked ? false : isBidirectional;
+
       await onAdd({
         toCharacterId: selectedToId,
         relationshipTypeId: selectedTypeId,
-        isBidirectional: isReverseOneWayLocked ? false : isBidirectional,
+        isBidirectional: finalBidirectional,
+        asPrimaryRole: hasInverseLabel ? asPrimaryRole : true,
         note: note.trim() || undefined,
       });
       resetAndClose();
@@ -130,6 +170,8 @@ export default function AddRelationshipModal({
       setLoading(false);
     }
   };
+
+  const biSwitchDisabled = hasInverseLabel || isReverseOneWayLocked || isAlreadyBidirectional;
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={resetAndClose}>
@@ -216,21 +258,66 @@ export default function AddRelationshipModal({
               )}
             />
 
-            <View style={styles.bidirectionalRow}>
-              <Text style={styles.bidirectionalLabel}>Cập nhật 2 chiều</Text>
-              <Switch
-                value={isReverseOneWayLocked ? false : isBidirectional}
-                disabled={isReverseOneWayLocked}
-                onValueChange={setIsBidirectional}
-                trackColor={{ false: '#334155', true: '#3b82f6' }}
-                thumbColor="#f8fafc"
-              />
-            </View>
-            <Text style={styles.hint}>
-              {isReverseOneWayLocked
-                ? 'Đã khóa 2 chiều vì đối tượng này đang có quan hệ 1 chiều trỏ về nhân vật hiện tại.'
-                : 'Bật: hiển thị 1 dòng quan hệ 2 chiều gọn ở cả 2 phía (dùng inverse_label nếu có).'}
-            </Text>
+            {/* Chọn vai trò của nhân vật hiện tại khi loại quan hệ có nhãn ngược */}
+            {selectedType && hasInverseLabel && (
+              <View style={styles.roleBox}>
+                <Text style={styles.label}>
+                  Vai trò của “{fromCharacter.name}” là gì?
+                </Text>
+                <View style={styles.roleChoices}>
+                  <TouchableOpacity
+                    style={[styles.roleChip, asPrimaryRole && styles.roleChipActive]}
+                    onPress={() => setAsPrimaryRole(true)}
+                  >
+                    <Text style={[styles.roleText, asPrimaryRole && styles.roleTextActive]}>
+                      {selectedType.label}
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.roleChip, !asPrimaryRole && styles.roleChipActive]}
+                    onPress={() => setAsPrimaryRole(false)}
+                  >
+                    <Text style={[styles.roleText, !asPrimaryRole && styles.roleTextActive]}>
+                      {selectedType.inverse_label}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+                {selectedTarget && (
+                  <Text style={styles.previewText}>
+                    {fromCharacter.name} (
+                    {asPrimaryRole ? selectedType.label : selectedType.inverse_label}){' '}
+                    {selectedTarget.name}
+                    {'\n'}→ Tự động gắn bên kia:{' '}
+                    {selectedTarget.name} (
+                    {asPrimaryRole ? selectedType.inverse_label : selectedType.label}){' '}
+                    {fromCharacter.name}
+                  </Text>
+                )}
+              </View>
+            )}
+
+            {/* Quan hệ đơn phương (không có inverse_label) */}
+            {selectedType && !hasInverseLabel && (
+              <>
+                <View style={styles.bidirectionalRow}>
+                  <Text style={styles.bidirectionalLabel}>Đồng bộ 2 chiều</Text>
+                  <Switch
+                    value={biSwitchDisabled ? false : isBidirectional}
+                    disabled={biSwitchDisabled}
+                    onValueChange={setIsBidirectional}
+                    trackColor={{ false: '#334155', true: '#3b82f6' }}
+                    thumbColor="#f8fafc"
+                  />
+                </View>
+                <Text style={styles.hint}>
+                  {isAlreadyBidirectional
+                    ? 'Hai nhân vật đã có quan hệ đối xứng.'
+                    : isReverseOneWayLocked
+                      ? 'Đã khóa 2 chiều vì đối tượng này đang có quan hệ 1 chiều trỏ về nhân vật hiện tại.'
+                      : 'Tắt (mặc định): chỉ tạo 1 chiều A → B (ví dụ Tình yêu, bên B tự cài riêng). Bật: quan hệ đối xứng 2 bên.'}
+                </Text>
+              </>
+            )}
 
             <TextInput
               style={styles.input}
@@ -316,6 +403,29 @@ const styles = StyleSheet.create({
   typeChipActive: { backgroundColor: '#3b82f6', borderColor: '#3b82f6' },
   typeText: { color: '#94a3b8', fontSize: 13, fontWeight: '600' },
   typeTextActive: { color: '#fff' },
+  roleBox: {
+    backgroundColor: '#0f172a',
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: '#334155',
+  },
+  roleChoices: { flexDirection: 'row', gap: 8, marginTop: 4 },
+  roleChip: {
+    flex: 1,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    backgroundColor: '#1e293b',
+    borderWidth: 1,
+    borderColor: '#475569',
+    alignItems: 'center',
+  },
+  roleChipActive: { backgroundColor: '#2563eb', borderColor: '#60a5fa' },
+  roleText: { color: '#cbd5e1', fontWeight: '600', fontSize: 13 },
+  roleTextActive: { color: '#fff', fontWeight: '700' },
+  previewText: { color: '#93c5fd', fontSize: 12, marginTop: 10, lineHeight: 18 },
   bidirectionalRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',

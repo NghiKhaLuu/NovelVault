@@ -21,6 +21,7 @@ import {
   deleteRelationshipType,
   getRelationshipsByStory,
   addRelationship,
+  addDirectedRelationship,
   removeRelationship,
   getRelationshipsOfCharacter,
   parseAliases,
@@ -116,8 +117,6 @@ export default function CharactersPanel({ storyId }: Props) {
       note: string;
     }[];
   }) => {
-    let charId = editingChar?.id;
-
     if (editingChar) {
       await updateCharacter(editingChar.id, {
         name: data.name,
@@ -147,9 +146,7 @@ export default function CharactersPanel({ storyId }: Props) {
         motivation: data.motivation,
         avatarUri: data.avatarUri,
       });
-      charId = created.id;
 
-      // Thêm các quan hệ pending
       for (const pr of data.pendingRelations) {
         await addRelationship({
           storyId,
@@ -198,10 +195,11 @@ export default function CharactersPanel({ storyId }: Props) {
     toCharacterId: string;
     relationshipTypeId: string;
     isBidirectional: boolean;
+    asPrimaryRole?: boolean;
     note?: string;
   }) => {
     if (!relFromChar) return;
-    await addRelationship({
+    await addDirectedRelationship({
       storyId,
       fromCharacterId: relFromChar.id,
       ...params,
@@ -260,17 +258,16 @@ export default function CharactersPanel({ storyId }: Props) {
     label: string;
     inverse_label?: string;
   }> = [
-      { label: 'Đồng minh', inverse_label: 'Đồng minh' },
-      { label: 'Đối thủ', inverse_label: 'Đối thủ' },
-      { label: 'Gia đình', inverse_label: 'Gia đình' },
-      { label: 'Cấp trên', inverse_label: 'Cấp dưới' },
-      { label: 'Thầy / Trò', inverse_label: 'Học trò / Thầy' },
-    ];
+    { label: 'Đồng minh', inverse_label: 'Đồng minh' },
+    { label: 'Đối thủ', inverse_label: 'Đối thủ' },
+    { label: 'Gia đình', inverse_label: 'Gia đình' },
+    { label: 'Cấp trên', inverse_label: 'Cấp dưới' },
+    { label: 'Thầy / Trò', inverse_label: 'Học trò / Thầy' },
+  ];
 
   const getCharName = (id: string) =>
     characters.find((c) => c.id === id)?.name || '???';
 
-  // Danh sách ID nhân vật đang có quan hệ 1 chiều trỏ ngược về relFromChar
   const reverseOneWayTargetIds = React.useMemo(() => {
     if (!relFromChar) return [];
     return relationships
@@ -282,7 +279,17 @@ export default function CharactersPanel({ storyId }: Props) {
       .map((r) => r.from_character_id);
   }, [relationships, relFromChar]);
 
-  // Chuẩn hóa danh sách quan hệ của detailChar: tránh 2 dòng trùng cho 2 chiều
+  const existingBidirectionalTargetIds = React.useMemo(() => {
+    if (!relFromChar) return [];
+    const ids = new Set<string>();
+    for (const r of relationships) {
+      if (r.is_bidirectional !== 1) continue;
+      if (r.from_character_id === relFromChar.id) ids.add(r.to_character_id);
+      if (r.to_character_id === relFromChar.id) ids.add(r.from_character_id);
+    }
+    return Array.from(ids);
+  }, [relationships, relFromChar]);
+
   const normalizedDetailRels = React.useMemo(() => {
     if (!detailChar) return [];
 
@@ -301,7 +308,9 @@ export default function CharactersPanel({ storyId }: Props) {
       const isBi = r.is_bidirectional === 1;
 
       if (isBi) {
-        const pairKey = [detailChar.id, otherId].sort().join('__') + `::${r.relationship_type_id}::bi`;
+        const pairKey =
+          [detailChar.id, otherId].sort().join('__') +
+          `::${r.relationship_type_id}::bi`;
         if (seenPairKeys.has(pairKey)) continue;
         seenPairKeys.add(pairKey);
 
@@ -314,7 +323,6 @@ export default function CharactersPanel({ storyId }: Props) {
         continue;
       }
 
-      // Quan hệ 1 chiều: gộp chiều ngược nếu cùng cặp để bấm mở rộng xem
       const oneWayPairKey = [detailChar.id, otherId].sort().join('__') + '::1way';
       const existingIdx = result.findIndex((item) => {
         if (item.isBidirectional) return false;
@@ -458,6 +466,7 @@ export default function CharactersPanel({ storyId }: Props) {
           allCharacters={characters}
           relationshipTypes={relTypes}
           reverseOneWayTargetIds={reverseOneWayTargetIds}
+          existingBidirectionalTargetIds={existingBidirectionalTargetIds}
           onAdd={handleAddRel}
           onClose={() => {
             setRelModalVisible(false);
@@ -541,52 +550,58 @@ export default function CharactersPanel({ storyId }: Props) {
                 {normalizedDetailRels.length === 0 ? (
                   <Text style={styles.empty}>Chưa có quan hệ nào</Text>
                 ) : (
-                  normalizedDetailRels.map(({ primary, isFrom, otherId, isBidirectional, reverseRel }) => {
-                    const label = getTypeLabel(primary.relationship_type_id, !isFrom);
-                    const isExpanded = !!expandedRelIds[primary.id];
-                    const mainLine = isBidirectional
-                      ? `${detailChar.name} (${label}) ${getCharName(otherId)}`
-                      : isFrom
-                        ? `${detailChar.name} (${label}) ${getCharName(otherId)}`
-                        : `${detailChar.name} (${label}) ${getCharName(otherId)}`;
+                  normalizedDetailRels.map(
+                    ({ primary, isFrom, otherId, isBidirectional, reverseRel }) => {
+                      const relTypeObj = relTypes.find(
+                        (t) => t.id === primary.relationship_type_id
+                      );
+                      const hasInverse = Boolean(relTypeObj?.inverse_label?.trim());
+                      const label = isBidirectional
+                        ? getTypeLabel(primary.relationship_type_id, false)
+                        : hasInverse
+                          ? getTypeLabel(primary.relationship_type_id, !isFrom)
+                          : getTypeLabel(primary.relationship_type_id, false);
+                      const isExpanded = !!expandedRelIds[primary.id];
+                      const mainLine = `${detailChar.name} (${label}) ${getCharName(otherId)}`;
 
-                    return (
-                      <TouchableOpacity
-                        key={primary.id}
-                        style={styles.relItem}
-                        onPress={() => {
-                          if (reverseRel || primary.note) {
-                            setExpandedRelIds((prev) => ({
-                              ...prev,
-                              [primary.id]: !prev[primary.id],
-                            }));
-                          }
-                        }}
-                        onLongPress={() => handleRemoveRel(primary.id)}
-                      >
-                        <View style={{ flex: 1 }}>
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                            <Text style={styles.relText}>{mainLine}</Text>
-                            {isBidirectional && (
-                              <Text style={styles.biTag}>2 chiều</Text>
+                      return (
+                        <TouchableOpacity
+                          key={primary.id}
+                          style={styles.relItem}
+                          onPress={() => {
+                            if (reverseRel || primary.note) {
+                              setExpandedRelIds((prev) => ({
+                                ...prev,
+                                [primary.id]: !prev[primary.id],
+                              }));
+                            }
+                          }}
+                          onLongPress={() => handleRemoveRel(primary.id)}
+                        >
+                          <View style={{ flex: 1 }}>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                              <Text style={styles.relText}>{mainLine}</Text>
+                              {isBidirectional && (
+                                <Text style={styles.biTag}>2 chiều</Text>
+                              )}
+                            </View>
+
+                            {primary.note ? (
+                              <Text style={styles.typeInverse}>Ghi chú: {primary.note}</Text>
+                            ) : null}
+
+                            {isExpanded && reverseRel && (
+                              <Text style={styles.typeInverse}>
+                                Chiều ngược: {getCharName(reverseRel.from_character_id)} (
+                                {getTypeLabel(reverseRel.relationship_type_id, false)})
+                                {reverseRel.note ? ` — ${reverseRel.note}` : ''}
+                              </Text>
                             )}
                           </View>
-
-                          {primary.note ? (
-                            <Text style={styles.typeInverse}>Ghi chú: {primary.note}</Text>
-                          ) : null}
-
-                          {isExpanded && reverseRel && (
-                            <Text style={styles.typeInverse}>
-                              Chiều ngược: {getCharName(reverseRel.from_character_id)} (
-                              {getTypeLabel(reverseRel.relationship_type_id, false)})
-                              {reverseRel.note ? ` — ${reverseRel.note}` : ''}
-                            </Text>
-                          )}
-                        </View>
-                      </TouchableOpacity>
-                    );
-                  })
+                        </TouchableOpacity>
+                      );
+                    }
+                  )
                 )}
 
                 <TouchableOpacity

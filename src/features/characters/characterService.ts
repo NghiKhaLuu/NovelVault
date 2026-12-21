@@ -121,8 +121,11 @@ export async function updateCharacter(
   const fields: string[] = [];
   const values: any[] = [];
 
-  // Xử lý avatar riêng nếu có uri mới từ picker (temp)
-  if (updates.avatar_uri && updates.avatar_uri.startsWith('file://') === false && !updates.avatar_uri.includes('avatars/')) {
+  if (
+    updates.avatar_uri &&
+    updates.avatar_uri.startsWith('file://') === false &&
+    !updates.avatar_uri.includes('avatars/')
+  ) {
     try {
       const persisted = await persistAvatar(updates.avatar_uri, id);
       updates.avatar_uri = persisted;
@@ -258,6 +261,21 @@ export async function getRelationshipsOfCharacter(
   );
 }
 
+export async function findPairRelationships(
+  storyId: string,
+  charAId: string,
+  charBId: string
+): Promise<CharacterRelationship[]> {
+  const db = getCurrentVault();
+  return db.getAllAsync<CharacterRelationship>(
+    `SELECT * FROM character_relationships
+     WHERE story_id = ?
+       AND ((from_character_id = ? AND to_character_id = ?)
+         OR (from_character_id = ? AND to_character_id = ?))`,
+    [storyId, charAId, charBId, charBId, charAId]
+  );
+}
+
 export async function addRelationship(params: {
   storyId: string;
   fromCharacterId: string;
@@ -315,6 +333,94 @@ export async function addRelationship(params: {
         ]
       );
     }
+  });
+}
+
+export async function addDirectedRelationship(params: {
+  storyId: string;
+  fromCharacterId: string;
+  toCharacterId: string;
+  relationshipTypeId: string;
+  isBidirectional: boolean;
+  /** true = fromCharacter giữ label; false = fromCharacter giữ inverse_label (lưu chiều ngược) */
+  asPrimaryRole?: boolean;
+  note?: string;
+}): Promise<void> {
+  if (params.fromCharacterId === params.toCharacterId) {
+    throw new Error('Không thể tạo quan hệ với chính mình');
+  }
+
+  const db = getCurrentVault();
+  const relType = await db.getFirstAsync<RelationshipType>(
+    'SELECT * FROM relationship_types WHERE id = ?',
+    [params.relationshipTypeId]
+  );
+
+  const existingPair = await findPairRelationships(
+    params.storyId,
+    params.fromCharacterId,
+    params.toCharacterId
+  );
+
+  if (existingPair.some((r) => r.is_bidirectional === 1)) {
+    throw new Error('Hai nhân vật đã có quan hệ 2 chiều. Hãy xóa quan hệ cũ trước.');
+  }
+
+  const hasInverse = Boolean(relType?.inverse_label?.trim());
+  const asPrimary = params.asPrimaryRole ?? true;
+  const now = new Date().toISOString();
+
+  // Cặp có nhãn ngược (vd: Sư phụ <-> Đệ tử): lưu 1 chiều theo vai trò được chọn
+  // để bên A hiện nhãn của A, bên B tự động hiển thị nhãn ngược của B.
+  if (hasInverse && !params.isBidirectional) {
+    const ownerFrom = asPrimary ? params.fromCharacterId : params.toCharacterId;
+    const ownerTo = asPrimary ? params.toCharacterId : params.fromCharacterId;
+
+    const duplicate = existingPair.find(
+      (r) =>
+        r.from_character_id === ownerFrom &&
+        r.to_character_id === ownerTo &&
+        r.relationship_type_id === params.relationshipTypeId
+    );
+    if (duplicate) return;
+
+    await db.runAsync(
+      `INSERT INTO character_relationships (
+        id, story_id, from_character_id, to_character_id, relationship_type_id,
+        is_bidirectional, pair_group_id, note, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, 0, NULL, ?, ?, ?)`,
+      [
+        generateId(),
+        params.storyId,
+        ownerFrom,
+        ownerTo,
+        params.relationshipTypeId,
+        params.note?.trim() || null,
+        now,
+        now,
+      ]
+    );
+    return;
+  }
+
+  // Tránh tạo trùng quan hệ đơn phương cùng loại theo cùng chiều
+  if (!params.isBidirectional) {
+    const duplicate = existingPair.find(
+      (r) =>
+        r.from_character_id === params.fromCharacterId &&
+        r.to_character_id === params.toCharacterId &&
+        r.relationship_type_id === params.relationshipTypeId
+    );
+    if (duplicate) return;
+  }
+
+  await addRelationship({
+    storyId: params.storyId,
+    fromCharacterId: params.fromCharacterId,
+    toCharacterId: params.toCharacterId,
+    relationshipTypeId: params.relationshipTypeId,
+    isBidirectional: params.isBidirectional,
+    note: params.note,
   });
 }
 
