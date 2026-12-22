@@ -1,4 +1,5 @@
-export type CharacterGender = 'male' | 'female' | 'other' | 'unknown';
+/** Giá trị có thể là seed sẵn hoặc value tùy chỉnh từ taxonomy */
+export type CharacterGender = string;
 
 export interface Character {
   id: string;
@@ -9,7 +10,6 @@ export interface Character {
   role: string | null;
   bio: string | null;
   details_json: string | null;
-  // v2 fields
   gender: CharacterGender;
   age_text: string | null;
   appearance: string | null;
@@ -46,16 +46,8 @@ export interface CharacterRelationship {
   updated_at: string;
 }
 
-export type CharacterRole =
-  | 'protagonist'
-  | 'antagonist'
-  | 'supporting'
-  | 'mentor'
-  | 'love_interest'
-  | 'side'
-  | 'other';
-
-export const CHARACTER_ROLES: { value: CharacterRole; label: string }[] = [
+/** Fallback khi taxonomy chưa load — không còn là nguồn sự thật duy nhất */
+export const CHARACTER_ROLES: { value: string; label: string }[] = [
   { value: 'protagonist', label: 'Nhân vật chính' },
   { value: 'antagonist', label: 'Đối kháng' },
   { value: 'supporting', label: 'Phụ' },
@@ -65,15 +57,14 @@ export const CHARACTER_ROLES: { value: CharacterRole; label: string }[] = [
   { value: 'other', label: 'Khác' },
 ];
 
-export const GENDER_OPTIONS: { value: CharacterGender; label: string }[] = [
+export const GENDER_OPTIONS: { value: string; label: string }[] = [
   { value: 'male', label: 'Nam' },
   { value: 'female', label: 'Nữ' },
   { value: 'other', label: 'Khác' },
   { value: 'unknown', label: 'Chưa rõ' },
 ];
 
-/** Màu nền avatar mặc định theo giới tính */
-export const GENDER_AVATAR_COLORS: Record<CharacterGender, string> = {
+export const GENDER_AVATAR_COLORS: Record<string, string> = {
   male: '#3b82f6',
   female: '#ec4899',
   other: '#8b5cf6',

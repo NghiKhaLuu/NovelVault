@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -25,6 +25,11 @@ import { World } from '../../shared/types/story';
 import { parseAliases } from './characterService';
 import CharacterAvatar from '../../shared/components/CharacterAvatar';
 import { KeyboardSafeForm } from '../../core/ui/KeyboardSafeForm';
+import OptionManagerModal from '../../shared/components/OptionManagerModal';
+import {
+  listTaxonomies,
+  TaxonomyItem,
+} from '../taxonomy/taxonomyService';
 
 interface PendingRelation {
   toCharacterId: string;
@@ -90,6 +95,10 @@ export default function CharacterFormModal({
   const [relTypeId, setRelTypeId] = useState<string | null>(null);
   const [relBidirectional, setRelBidirectional] = useState(true);
   const [relNote, setRelNote] = useState('');
+
+  const [genderOptions, setGenderOptions] = useState<TaxonomyItem[]>([]);
+  const [roleOptions, setRoleOptions] = useState<TaxonomyItem[]>([]);
+  const [manageKind, setManageKind] = useState<'gender' | 'character_role' | null>(null);
 
   useEffect(() => {
     if (character) {
@@ -213,6 +222,25 @@ export default function CharacterFormModal({
     { label: 'Thầy / Trò', inverse_label: 'Học trò / Thầy' },
   ];
 
+  const loadTaxonomies = useCallback(async () => {
+    try {
+      const [g, r] = await Promise.all([
+        listTaxonomies('gender'),
+        listTaxonomies('character_role'),
+      ]);
+      setGenderOptions(g);
+      setRoleOptions(r);
+    } catch {
+      // fallback im lặng — chip rỗng hoặc dùng GENDER_OPTIONS
+    }
+  }, []);
+
+  useEffect(() => {
+    if (visible) {
+      loadTaxonomies();
+    }
+  }, [visible, loadTaxonomies]);
+
   return (
     <Modal
       visible={visible}
@@ -267,9 +295,17 @@ export default function CharacterFormModal({
               onChangeText={setAliasesText}
             />
 
-            <Text style={styles.label}>Giới tính</Text>
+            <View style={styles.labelRow}>
+              <Text style={styles.label}>Giới tính</Text>
+              <TouchableOpacity onPress={() => setManageKind('gender')}>
+                <Text style={styles.manageLink}>Quản lý</Text>
+              </TouchableOpacity>
+            </View>
             <View style={styles.rowWrap}>
-              {GENDER_OPTIONS.map((g) => (
+              {(genderOptions.length
+                ? genderOptions.map((g) => ({ value: g.value, label: g.label }))
+                : GENDER_OPTIONS
+              ).map((g) => (
                 <TouchableOpacity
                   key={g.value}
                   style={[styles.chip, gender === g.value && styles.chipActive]}
@@ -291,9 +327,17 @@ export default function CharacterFormModal({
               onChangeText={setAgeText}
             />
 
-            <Text style={styles.label}>Vai trò</Text>
+                        <View style={styles.labelRow}>
+              <Text style={styles.label}>Vai trò</Text>
+              <TouchableOpacity onPress={() => setManageKind('character_role')}>
+                <Text style={styles.manageLink}>Quản lý</Text>
+              </TouchableOpacity>
+            </View>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
-              {CHARACTER_ROLES.map((r) => (
+              {(roleOptions.length
+                ? roleOptions.map((r) => ({ value: r.value, label: r.label }))
+                : CHARACTER_ROLES
+              ).map((r) => (
                 <TouchableOpacity
                   key={r.value}
                   style={[styles.chip, role === r.value && styles.chipActive]}
@@ -495,6 +539,19 @@ export default function CharacterFormModal({
           )}
         </View>
       </KeyboardAvoidingView>
+            <OptionManagerModal
+        visible={manageKind !== null}
+        kind={manageKind || 'gender'}
+        title={
+          manageKind === 'gender'
+            ? 'Quản lý giới tính'
+            : manageKind === 'character_role'
+            ? 'Quản lý vai trò'
+            : 'Quản lý tùy chọn'
+        }
+        onClose={() => setManageKind(null)}
+        onChanged={loadTaxonomies}
+      />
     </Modal>
   );
 }
@@ -603,4 +660,11 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   biLabel: { color: '#e2e8f0', fontSize: 14, fontWeight: '600' },
+    labelRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 6,
+  },
+  manageLink: { color: '#60a5fa', fontSize: 13, fontWeight: '600' },
 });

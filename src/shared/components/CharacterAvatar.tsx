@@ -16,7 +16,7 @@ export default function CharacterAvatar({
   size = 48,
 }: Props) {
   const g = gender || 'unknown';
-  const bg = GENDER_AVATAR_COLORS[g] || GENDER_AVATAR_COLORS.unknown;
+  const bg = GENDER_AVATAR_COLORS[g] || GENDER_AVATAR_COLORS.unknown || '#64748b';
   const initial = (name || '?').charAt(0).toUpperCase();
 
   if (avatarUri) {

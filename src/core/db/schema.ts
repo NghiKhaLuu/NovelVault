@@ -4,7 +4,7 @@
  * Không bao giờ DROP.
  */
 
-export const CURRENT_SCHEMA_VERSION = 4;
+export const CURRENT_SCHEMA_VERSION = 5;
 
 export const CREATE_TABLES_SQL = `
 -- Schema migrations
@@ -151,3 +151,37 @@ CREATE INDEX IF NOT EXISTS idx_char_rel_to ON character_relationships(to_charact
 CREATE INDEX IF NOT EXISTS idx_chapters_story ON chapters(story_id);
 CREATE INDEX IF NOT EXISTS idx_chapter_revisions_chapter ON chapter_revisions(chapter_id);
 `;
+
+/**
+ * Seed trung tính — chỉ dùng khi taxonomy kind còn trống.
+ * User có toàn quyền sửa / ẩn / xóa.
+ */
+export const DEFAULT_TAXONOMY_SEEDS: {
+  kind: 'gender' | 'genre' | 'character_role';
+  label: string;
+  value: string;
+  is_default?: boolean;
+}[] = [
+  // Giới tính
+  { kind: 'gender', label: 'Nam', value: 'male' },
+  { kind: 'gender', label: 'Nữ', value: 'female' },
+  { kind: 'gender', label: 'Khác', value: 'other' },
+  { kind: 'gender', label: 'Chưa rõ', value: 'unknown', is_default: true },
+  // Thể loại (trung tính)
+  { kind: 'genre', label: 'Đô thị', value: 'urban' },
+  { kind: 'genre', label: 'Khoa huyễn', value: 'scifi' },
+  { kind: 'genre', label: 'Kỳ ảo', value: 'fantasy' },
+  { kind: 'genre', label: 'Lãng mạn', value: 'romance' },
+  { kind: 'genre', label: 'Trinh thám', value: 'mystery' },
+  { kind: 'genre', label: 'Lịch sử', value: 'historical' },
+  { kind: 'genre', label: 'Phiêu lưu', value: 'adventure' },
+  { kind: 'genre', label: 'Khác', value: 'other' },
+  // Vai trò nhân vật
+  { kind: 'character_role', label: 'Nhân vật chính', value: 'protagonist' },
+  { kind: 'character_role', label: 'Đối kháng', value: 'antagonist' },
+  { kind: 'character_role', label: 'Phụ', value: 'supporting' },
+  { kind: 'character_role', label: 'Chỉ dẫn / Cố vấn', value: 'mentor' },
+  { kind: 'character_role', label: 'Tình cảm', value: 'love_interest' },
+  { kind: 'character_role', label: 'Xuất hiện thoáng', value: 'side' },
+  { kind: 'character_role', label: 'Khác', value: 'other' },
+];

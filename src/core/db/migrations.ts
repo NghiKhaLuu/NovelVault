@@ -204,6 +204,28 @@ async function migrateToV4(db: SQLiteDatabase): Promise<void> {
   await setVersion(db, 4);
 }
 
+async function migrateToV5(db: SQLiteDatabase): Promise<void> {
+  await db.execAsync(`
+    CREATE TABLE IF NOT EXISTS taxonomies (
+      id TEXT PRIMARY KEY NOT NULL,
+      story_id TEXT,
+      kind TEXT NOT NULL,
+      label TEXT NOT NULL,
+      value TEXT NOT NULL,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      is_hidden INTEGER NOT NULL DEFAULT 0,
+      is_default INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_taxonomies_kind ON taxonomies(kind);
+    CREATE INDEX IF NOT EXISTS idx_taxonomies_story ON taxonomies(story_id);
+    CREATE INDEX IF NOT EXISTS idx_taxonomies_kind_value ON taxonomies(kind, value);
+  `);
+  await setVersion(db, 5);
+  console.log('[migration] Migrated to v5 successfully');
+}
+
 export async function runMigrations(
   db: SQLiteDatabase,
   userId?: string
@@ -228,5 +250,8 @@ export async function runMigrations(
   }
   if (current < 4) {
     await migrateToV4(db);
+  }
+  if (current < 5) {
+    await migrateToV5(db);
   }
 }

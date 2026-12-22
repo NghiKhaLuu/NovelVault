@@ -436,7 +436,7 @@ export default function RelationshipGraph({
   return (
     <View style={styles.container}>
       <View style={styles.toolbar}>
-        <Text style={styles.hint}>→ 1 chiều • ↔ Song phương • Kéo node</Text>
+        <Text style={styles.hint}>Di chuyển các Node để điều chỉnh vị trí</Text>
         <View style={styles.toolBtns}>
           <TouchableOpacity style={styles.toolBtn} onPress={resetLayout}>
             <Text style={styles.toolBtnText}>Reset</Text>

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   View,
   Text,
@@ -23,6 +23,8 @@ import { GENRES, STORY_STATUSES } from '../../shared/types/story';
 import { CoverConfig, StoryStatus } from '../../shared/types';
 import SafeHeader from '../../shared/components/SafeHeader';
 import { KeyboardSafeForm } from '../../core/ui/KeyboardSafeForm';
+import OptionManagerModal from '../../shared/components/OptionManagerModal';
+import { listTaxonomies, TaxonomyItem } from '../taxonomy/taxonomyService';
 
 export default function EditStoryScreen() {
   const { storyId } = useLocalSearchParams<{ storyId: string }>();
@@ -39,7 +41,23 @@ export default function EditStoryScreen() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
+  const [genreOptions, setGenreOptions] = useState<TaxonomyItem[]>([]);
+  const [manageGenre, setManageGenre] = useState(false);
+
   const descRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+
+  const loadGenres = useCallback(async () => {
+    try {
+      const list = await listTaxonomies('genre');
+      setGenreOptions(list);
+    } catch {
+      setGenreOptions([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadGenres();
+  }, [loadGenres]);
 
   useEffect(() => {
     if (!storyId) return;
@@ -62,6 +80,14 @@ export default function EditStoryScreen() {
       active = false;
     };
   }, [storyId]);
+
+  const genreChips: { value: string; label: string }[] =
+    genreOptions.length > 0
+      ? genreOptions.map((g) => ({ value: g.value, label: g.label }))
+      : GENRES.map((g) => ({ value: g, label: g }));
+
+  const isGenreSelected = (value: string, label: string) =>
+    genre === value || genre === label;
 
   const handleSave = async () => {
     if (saving) return;
@@ -176,22 +202,32 @@ export default function EditStoryScreen() {
           textAlignVertical="top"
         />
 
-        <Text style={styles.label}>Thể loại</Text>
+        <View style={styles.labelRow}>
+          <Text style={styles.labelInRow}>Thể loại</Text>
+          <TouchableOpacity onPress={() => setManageGenre(true)}>
+            <Text style={styles.manageLink}>Quản lý</Text>
+          </TouchableOpacity>
+        </View>
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           style={styles.chipRow}
         >
-          {GENRES.map((g) => (
-            <TouchableOpacity
-              key={g}
-              style={[styles.chip, genre === g && styles.chipActive]}
-              onPress={() => setGenre(genre === g ? null : g)}
-            >
-              <Text style={[styles.chipText, genre === g && styles.chipTextActive]}>{g}</Text>
-            </TouchableOpacity>
-          ))}
+          {genreChips.map((g) => {
+            const active = isGenreSelected(g.value, g.label);
+            return (
+              <TouchableOpacity
+                key={g.value}
+                style={[styles.chip, active && styles.chipActive]}
+                onPress={() => setGenre(active ? null : g.value)}
+              >
+                <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                  {g.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
         </ScrollView>
 
         <Text style={styles.label}>Trạng thái</Text>
@@ -221,6 +257,14 @@ export default function EditStoryScreen() {
           )}
         </TouchableOpacity>
       </KeyboardSafeForm>
+
+      <OptionManagerModal
+        visible={manageGenre}
+        kind="genre"
+        title="Quản lý thể loại"
+        onClose={() => setManageGenre(false)}
+        onChanged={loadGenres}
+      />
     </View>
   );
 }
@@ -255,6 +299,14 @@ const styles = StyleSheet.create({
     marginBottom: 20,
   },
   label: { fontSize: 14, fontWeight: '600', color: '#cbd5e1', marginBottom: 8 },
+  labelRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  labelInRow: { fontSize: 14, fontWeight: '600', color: '#cbd5e1' },
+  manageLink: { color: '#60a5fa', fontSize: 13, fontWeight: '600' },
   input: {
     backgroundColor: '#1e293b',
     borderRadius: 12,

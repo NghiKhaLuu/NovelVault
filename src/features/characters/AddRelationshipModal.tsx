@@ -330,7 +330,7 @@ export default function AddRelationshipModal({
               <View style={styles.roleBox}>
                 <View style={styles.inverseHeaderRow}>
                   <Text style={styles.label}>
-                    Quan hệ đơn lẻ ({fromCharacter.name} → {targetName})
+                    Quan hệ đơn lẻ ({fromCharacter.name} {targetName})
                   </Text>
                   {onUpdateTypeInverse && (
                     <TouchableOpacity
@@ -413,7 +413,7 @@ export default function AddRelationshipModal({
                   </>
                 ) : (
                   <Text style={styles.hint}>
-                    Đang tạo quan hệ đơn lẻ: {fromCharacter.name} ({selectedType.label}) → {targetName}.
+                    Đang tạo quan hệ đơn lẻ: {fromCharacter.name} ({selectedType.label}) {targetName}.
                   </Text>
                 )}
               </View>

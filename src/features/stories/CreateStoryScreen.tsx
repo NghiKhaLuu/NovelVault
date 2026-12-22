@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useCallback, useEffect } from 'react';
 import {
   View,
   Text,
@@ -14,9 +14,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../auth/AuthContext';
 import { createStory } from './storyService';
 import CoverEditor from './CoverEditor';
-import { GENRES, STORY_STATUSES } from '../../shared/types/story';
+import { STORY_STATUSES } from '../../shared/types/story';
 import { CoverConfig, StoryStatus } from '../../shared/types';
 import { KeyboardSafeForm } from '../../core/ui/KeyboardSafeForm';
+import OptionManagerModal from '../../shared/components/OptionManagerModal';
+import { listTaxonomies, TaxonomyItem } from '../taxonomy/taxonomyService';
+import { GENRES } from '../../shared/types/story';
 
 export default function CreateStoryScreen() {
   const insets = useSafeAreaInsets();
@@ -31,7 +34,31 @@ export default function CreateStoryScreen() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
+  const [genreOptions, setGenreOptions] = useState<TaxonomyItem[]>([]);
+  const [manageGenre, setManageGenre] = useState(false);
+
   const descRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+
+  const loadGenres = useCallback(async () => {
+    try {
+      const list = await listTaxonomies('genre');
+      setGenreOptions(list);
+    } catch {
+      setGenreOptions([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadGenres();
+  }, [loadGenres]);
+
+  const genreChips: { value: string; label: string }[] =
+    genreOptions.length > 0
+      ? genreOptions.map((g) => ({ value: g.value, label: g.label }))
+      : GENRES.map((g) => ({ value: g, label: g }));
+
+  const isGenreSelected = (value: string, label: string) =>
+    genre === value || genre === label;
 
   const handleCreate = async () => {
     if (loading) return;
@@ -80,111 +107,131 @@ export default function CreateStoryScreen() {
   }
 
   return (
-    <KeyboardSafeForm
-      style={styles.container}
-      contentContainerStyle={[styles.content, { paddingTop: insets.top + 20 }]}
-      extraBottomSpace={28}
-      autoScrollOnShow={false}
-      includeSafeAreaBottom
-      addAndroidKeyboardPadding={false}
-    >
-      <Text style={styles.header}>Tạo quyển sách mới</Text>
-
-      <TouchableOpacity
-        style={styles.coverPreview}
-        onPress={() => setShowCoverEditor(true)}
-        activeOpacity={0.85}
+    <>
+      <KeyboardSafeForm
+        style={styles.container}
+        contentContainerStyle={[styles.content, { paddingTop: insets.top + 20 }]}
+        extraBottomSpace={28}
+        autoScrollOnShow={false}
+        includeSafeAreaBottom
+        addAndroidKeyboardPadding={false}
       >
-        {coverUri ? (
-          <Image source={{ uri: coverUri }} style={styles.coverImage} />
-        ) : (
-          <View style={styles.coverPlaceholder}>
-            <Text style={styles.coverPlaceholderText}>+ Thêm ảnh bìa</Text>
-            <Text style={styles.coverHint}>Tùy chọn • Tỷ lệ 2:3</Text>
-          </View>
-        )}
-      </TouchableOpacity>
+        <Text style={styles.header}>Tạo quyển sách mới</Text>
 
-      <Text style={styles.label}>Tên truyện *</Text>
-      <TextInput
-        style={styles.input}
-        placeholder="Ví dụ: Huyền Đao Tôn Trùng Sinh Rồi!!"
-        placeholderTextColor="#64748b"
-        value={title}
-        onChangeText={setTitle}
-        maxLength={120}
-        returnKeyType="next"
-        onSubmitEditing={() => descRef.current?.focus()}
-      />
+        <TouchableOpacity
+          style={styles.coverPreview}
+          onPress={() => setShowCoverEditor(true)}
+          activeOpacity={0.85}
+        >
+          {coverUri ? (
+            <Image source={{ uri: coverUri }} style={styles.coverImage} />
+          ) : (
+            <View style={styles.coverPlaceholder}>
+              <Text style={styles.coverPlaceholderText}>+ Thêm ảnh bìa</Text>
+              <Text style={styles.coverHint}>Tùy chọn • Tỷ lệ 2:3</Text>
+            </View>
+          )}
+        </TouchableOpacity>
 
-      <Text style={styles.label}>Mô tả / Tóm tắt</Text>
-      <TextInput
-        ref={descRef}
-        style={[styles.input, styles.textArea]}
-        placeholder="Tóm tắt ngắn về cốt truyện..."
-        placeholderTextColor="#64748b"
-        value={description}
-        onChangeText={setDescription}
-        multiline
-        numberOfLines={4}
-        textAlignVertical="top"
-      />
+        <Text style={styles.label}>Tên truyện *</Text>
+        <TextInput
+          style={styles.input}
+          placeholder="Nhập tên truyện"
+          placeholderTextColor="#64748b"
+          value={title}
+          onChangeText={setTitle}
+          maxLength={120}
+          returnKeyType="next"
+          onSubmitEditing={() => descRef.current?.focus()}
+        />
 
-      <Text style={styles.label}>Thể loại</Text>
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-        style={styles.chipRow}
-      >
-        {GENRES.map((g) => (
-          <TouchableOpacity
-            key={g}
-            style={[styles.chip, genre === g && styles.chipActive]}
-            onPress={() => setGenre(genre === g ? null : g)}
-          >
-            <Text style={[styles.chipText, genre === g && styles.chipTextActive]}>{g}</Text>
+        <Text style={styles.label}>Mô tả / Tóm tắt</Text>
+        <TextInput
+          ref={descRef}
+          style={[styles.input, styles.textArea]}
+          placeholder="Tóm tắt ngắn về cốt truyện..."
+          placeholderTextColor="#64748b"
+          value={description}
+          onChangeText={setDescription}
+          multiline
+          numberOfLines={4}
+          textAlignVertical="top"
+        />
+
+        <View style={styles.labelRow}>
+          <Text style={styles.labelInRow}>Thể loại</Text>
+          <TouchableOpacity onPress={() => setManageGenre(true)}>
+            <Text style={styles.manageLink}>Quản lý</Text>
           </TouchableOpacity>
-        ))}
-      </ScrollView>
+        </View>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          style={styles.chipRow}
+        >
+          {genreChips.map((g) => {
+            const active = isGenreSelected(g.value, g.label);
+            return (
+              <TouchableOpacity
+                key={g.value}
+                style={[styles.chip, active && styles.chipActive]}
+                onPress={() => setGenre(active ? null : g.value)}
+              >
+                <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                  {g.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
 
-      <Text style={styles.label}>Trạng thái</Text>
-      <View style={styles.statusRow}>
-        {STORY_STATUSES.map((s) => (
-          <TouchableOpacity
-            key={s.value}
-            style={[styles.statusChip, status === s.value && styles.statusChipActive]}
-            onPress={() => setStatus(s.value)}
-          >
-            <Text style={[styles.statusText, status === s.value && styles.statusTextActive]}>
-              {s.label}
-            </Text>
-          </TouchableOpacity>
-        ))}
-      </View>
+        <Text style={styles.label}>Trạng thái</Text>
+        <View style={styles.statusRow}>
+          {STORY_STATUSES.map((s) => (
+            <TouchableOpacity
+              key={s.value}
+              style={[styles.statusChip, status === s.value && styles.statusChipActive]}
+              onPress={() => setStatus(s.value)}
+            >
+              <Text style={[styles.statusText, status === s.value && styles.statusTextActive]}>
+                {s.label}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
 
-      {error ? <Text style={styles.error}>{error}</Text> : null}
+        {error ? <Text style={styles.error}>{error}</Text> : null}
 
-      <TouchableOpacity
-        style={[styles.createBtn, loading && styles.btnDisabled]}
-        onPress={handleCreate}
-        disabled={loading}
-      >
-        {loading ? (
-          <ActivityIndicator color="#fff" />
-        ) : (
-          <Text style={styles.createBtnText}>Tạo sách & Vào không gian làm việc</Text>
-        )}
-      </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.createBtn, loading && styles.btnDisabled]}
+          onPress={handleCreate}
+          disabled={loading}
+        >
+          {loading ? (
+            <ActivityIndicator color="#fff" />
+          ) : (
+            <Text style={styles.createBtnText}>Tạo sách & Vào không gian làm việc</Text>
+          )}
+        </TouchableOpacity>
 
-      <TouchableOpacity
-        style={styles.cancelBtn}
-        onPress={() => router.back()}
-        disabled={loading}
-      >
-        <Text style={styles.cancelText}>Hủy</Text>
-      </TouchableOpacity>
-    </KeyboardSafeForm>
+        <TouchableOpacity
+          style={styles.cancelBtn}
+          onPress={() => router.back()}
+          disabled={loading}
+        >
+          <Text style={styles.cancelText}>Hủy</Text>
+        </TouchableOpacity>
+      </KeyboardSafeForm>
+
+      <OptionManagerModal
+        visible={manageGenre}
+        kind="genre"
+        title="Quản lý thể loại"
+        onClose={() => setManageGenre(false)}
+        onChanged={loadGenres}
+      />
+    </>
   );
 }
 
@@ -217,6 +264,14 @@ const styles = StyleSheet.create({
   coverPlaceholderText: { color: '#94a3b8', fontSize: 14, fontWeight: '600' },
   coverHint: { color: '#64748b', fontSize: 11, marginTop: 4 },
   label: { fontSize: 14, fontWeight: '600', color: '#cbd5e1', marginBottom: 8 },
+  labelRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  labelInRow: { fontSize: 14, fontWeight: '600', color: '#cbd5e1' },
+  manageLink: { color: '#60a5fa', fontSize: 13, fontWeight: '600' },
   input: {
     backgroundColor: '#1e293b',
     borderRadius: 12,
